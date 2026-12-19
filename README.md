@@ -14,7 +14,7 @@ Datei ─► ffmpeg ─► Demucs (Gitarre, Bass, Drums, Gesang, Piano, Rest tre
                      ├─► Noten je Spur (Anschlag ±1 ms, Tonhöhe, Akkord, Dauer)
                      └─► Songstruktur (Abschnitte)
                                  │
-      Quellenwahl je 2 Takte: Gitarre ▸ Lead (Synth/Piano/Gesang) ▸ Groove (Drums & Bass)
+      Quellenwahl je 2 Takte: Gitarre ▸ Hybrid ▸ Lead (Synth/Piano/Gesang) ▸ Groove (Drums & Bass)
                                  │
       Expert ─► Hard ─► Medium ─► Easy   (feste Spielbarkeitsregeln je Stufe)
                                  │
@@ -29,7 +29,14 @@ Datei ─► ffmpeg ─► Demucs (Gitarre, Bass, Drums, Gesang, Piano, Rest tre
 | --- | --- |
 | **Automatisch** | Pro Abschnitt wird geschaut, was gerade spielt: Gitarre, wenn sie hörbar ist, sonst das Lead-Instrument, sonst wird zu Schlagzeug & Bass gegroovt. Das Genre (MusicBrainz) verschiebt die Schwelle: Bei Pop/Elektro muss die Gitarre deutlicher sein, bei Rock/Metal reicht weniger. |
 | **Gitarre** | Gitarre bevorzugen, wo immer sie zu hören ist. |
+
 | **Groove** | Im Takt mitspielen: Bass-Drum, Snare und Basslinie bestimmen die Noten. Gut für Pop, Elektro, Hip-Hop. |
+
+**Hybrid:** Bei Wänden aus verzerrten Gitarren (Shoegaze, Grunge, Live-Aufnahmen) liefern die Anschläge der
+Gitarrenspur oft kein sauberes Rhythmusmuster. Jede Quelle bekommt deshalb einen Rhythmus-Check: Liegen ihre
+Anschläge nicht deutlich öfter auf Achteln als zufällig, nimmt FretForge den Rhythmus von Bass-Drum, Snare und
+Bass und die Töne, Akkorde und Haltelängen weiter von der Gitarre. So bleibt der Chart im Takt und folgt trotzdem
+dem Riff. Schwankt das Tempo (Live-Band ohne Klick), wird die Tempokarte geglättet statt in hunderte Marker zerlegt.
 
 ### Spielbarkeit
 
@@ -37,10 +44,14 @@ Die Regeln stehen zentral in [`fretforge/charting/rules.py`](fretforge/charting/
 
 | | Mindestabstand | max. Noten/s | feinstes Raster | Akkorde | Bünde (6-Bund) |
 | --- | --- | --- | --- | --- | --- |
-| Expert | 75 ms | 12 | 1/16, Triolen | bis 3 | alle + Open |
-| Hard | 150 ms | 7 | 1/8, Triolen | bis 2 | alle + Open |
-| Medium | 260 ms | 3,6 | 1/8 | bis 2 | alle |
+| Expert | 75 ms | 12 | 1/16, Triolen | bis 3 (≈35 %) | alle + Open |
+| Hard | 150 ms | 7 | 1/8, Triolen | bis 2 (≈30 %) | alle + Open |
+| Medium | 260 ms | 3,6 | 1/8 | bis 2 (≈20 %) | alle |
 | Easy | 420 ms | 2,4 | 1/4 | keine | nur weiße Reihe |
+
+Die Prozente sind Obergrenzen für den Akkordanteil; es bleiben die Akkorde auf den wichtigsten Zählzeiten.
+Zusätzlich hat jede Stufe eine Zieldichte (Hard ≈ 75 %, Medium ≈ 50 %, Easy ≈ 32 % der Expert-Noten), damit
+sich die Stufen spürbar unterscheiden, und Haltenoten erst ab einer Mindestlänge (Hard ¾, Medium 1, Easy 1½ Schläge).
 
 Leichtere Stufen sind immer eine Auswahl aus Expert (die wichtigsten Noten zuerst: Eins > Viertel > Achtel >
 Sechzehntel, starke Anschläge und Tonwechsel bevorzugt). Feine Rasterpositionen brauchen deutlich stärkere

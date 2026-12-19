@@ -160,7 +160,7 @@ def build_package(analysis: Analysis, meta: SongMeta, options: BuildOptions | No
     with tempfile.TemporaryDirectory() as tmp:
         tmpd = Path(tmp)
         stems = analysis.stems
-        guitar_used = report.sources.get("guitar", 0.0) > 0.2
+        guitar_used = report.stems_used.get("guitar", 0.0) > 0.2
         if options.split_guitar_audio and stems.separated and guitar_used and "guitar" in stems.stems:
             guitar = stems.stems["guitar"]
             rest = stems.mix - guitar

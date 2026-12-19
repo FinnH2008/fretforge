@@ -20,6 +20,7 @@ from .rules import CHORD_SHARE, ORDER, RULES
 class ChartReport:
     triplet_feel: bool
     sources: dict[str, float]  # Anteil der Songzeit je Quelle
+    stems_used: dict[str, float] = field(default_factory=dict)  # Anteil je Stem (Tonhöhe/Rhythmus)
     note_counts: dict[str, int] = field(default_factory=dict)
     problems: dict[str, list[str]] = field(default_factory=dict)
     rating: dict[str, int] = field(default_factory=dict)
@@ -71,7 +72,9 @@ def generate_song(features: dict[str, SourceFeatures], mix_rms: np.ndarray, grid
     song = Song(tempo=grid.tempo, end_tick=end_tick)
     src_count = Counter(p.source.split(":")[0] for p in plans)
     total = sum(src_count.values()) or 1
-    report = ChartReport(triplet_feel=triplet, sources={k: v / total for k, v in src_count.items()})
+    stem_count = Counter(p.source.split(":")[-1] for p in plans)
+    report = ChartReport(triplet_feel=triplet, sources={k: v / total for k, v in src_count.items()},
+                         stems_used={k: v / total for k, v in stem_count.items()})
     sp = star_power_ranges(expert, grid.bar_ticks, grid)
 
     for inst in instruments:

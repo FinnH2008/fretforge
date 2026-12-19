@@ -76,10 +76,14 @@ class MusicBrainz:
         wait = 1.05 - (time.monotonic() - self._last)  # MusicBrainz: max. 1 Anfrage pro Sekunde
         if wait > 0:
             time.sleep(wait)
-        self._last = time.monotonic()
-        r = self.client.get(f"{MB}/{path}", params={**params, "fmt": "json"})
-        r.raise_for_status()
-        return r.json()
+        for attempt in range(4):
+            self._last = time.monotonic()
+            r = self.client.get(f"{MB}/{path}", params={**params, "fmt": "json"})
+            if r.status_code in (429, 502, 503) and attempt < 3:  # Drosselung: kurz warten, erneut
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            r.raise_for_status()
+            return r.json()
 
     def search(self, guess: Guess, duration: float | None = None) -> Guess:
         def esc(s):
