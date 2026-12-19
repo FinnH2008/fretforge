@@ -88,14 +88,14 @@ def _lookup_meta(job: Job):
         return
     try:
         mb = MusicBrainz()
-        _set(job, message="Song wird in MusicBrainz gesucht …")
+        _set(job, progress=0.1, message="Song wird in MusicBrainz gesucht …")
         found = mb.search(guess, duration=job.analysis.duration if job.analysis else None)
         job.guess = found
         job.meta.title, job.meta.artist = found.title or guess.title, found.artist or guess.artist
         job.meta.album, job.meta.year = found.album or guess.album, found.year or guess.year
         job.meta.genre = found.genre or guess.genre
         if found.release_id or found.release_group_id:
-            _set(job, message="Cover wird geladen …")
+            _set(job, progress=0.45, message="Cover wird geladen …")
             raw = mb.cover(found.release_id, found.release_group_id)
             if raw:
                 out = job.dir / "cover.jpg"
@@ -110,7 +110,7 @@ def _fetch_lyrics(job: Job):
     if OFFLINE:
         return
     try:
-        _set(job, message="Songtext wird gesucht …")
+        _set(job, progress=0.75 if job.stage == "metadata" else None, message="Songtext wird gesucht …")
         job.meta.lyrics = fetch_lyrics(job.meta.artist, job.meta.title, job.meta.album,
                                        job.analysis.duration if job.analysis else None)
     except Exception as exc:

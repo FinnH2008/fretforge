@@ -415,3 +415,16 @@ body.playing .play { opacity: 0; pointer-events: none; transform: translate(-50%
 @keyframes soloIn { from { transform: scale(.4) translateY(-8px); opacity: 0; } to { transform: none; opacity: 1; } }
 .tl-marks b { position: absolute; top: 0; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #ffb13b, #ff5a3c); opacity: .55; }
 .chip.solo { border-color: rgba(255, 150, 60, .5); color: #ffc27a; }
+
+/* Fortschritt in Prozent */
+.work-pct { text-align: center; margin: 6px 0 10px; font-family: var(--display); line-height: 1; }
+.work-pct b { font-size: clamp(44px, 7vw, 72px); font-weight: 800; font-variant-numeric: tabular-nums;
+  background: linear-gradient(90deg, var(--magenta), #ffb13b); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.work-pct span { font-size: 22px; margin-left: 4px; color: var(--mute); }
+.work-eta { text-align: center; color: var(--dim); font-size: 13px; min-height: 1.3em; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.setlist li .pct { font-style: normal; margin-left: auto; font-size: 12px; color: var(--magenta); font-variant-numeric: tabular-nums; }
+.setlist li.active::after { margin-left: 10px; }
+.setlist li.done .pct { display: none; }
+.btn.big { position: relative; overflow: hidden; }
+.btn-progress { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: rgba(255, 255, 255, .28); transition: width .5s var(--ease); pointer-events: none; }
+.btn.big.busy { filter: grayscale(.35) brightness(.85); }

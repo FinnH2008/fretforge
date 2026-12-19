@@ -44,13 +44,13 @@ Die Regeln stehen zentral in [`fretforge/charting/rules.py`](fretforge/charting/
 
 | | Mindestabstand | max. Noten/s | feinstes Raster | Akkorde | Bünde (6-Bund) |
 | --- | --- | --- | --- | --- | --- |
-| Expert | 75 ms | 12 | 1/16, Triolen | bis 3 (≈35 %) | alle + Open |
-| Hard | 150 ms | 7 | 1/8, Triolen | bis 2 (≈30 %) | alle + Open |
+| Expert | 75 ms | 12 | 1/16, Triolen | bis 3 (≈45 %) | alle + Open |
+| Hard | 150 ms | 7 | 1/8, Triolen | bis 2 (≈32 %) | alle + Open |
 | Medium | 260 ms | 3,6 | 1/8 | bis 2 (≈20 %) | alle |
 | Easy | 420 ms | 2,4 | 1/4 | keine | nur weiße Reihe |
 
 Die Prozente sind Obergrenzen für den Akkordanteil; es bleiben die Akkorde auf den wichtigsten Zählzeiten.
-Zusätzlich hat jede Stufe eine Zieldichte (Hard ≈ 75 %, Medium ≈ 50 %, Easy ≈ 32 % der Expert-Noten), damit
+Zusätzlich hat jede Stufe eine Zieldichte (Hard ≈ 68 %, Medium ≈ 50 %, Easy ≈ 32 % der Expert-Noten), damit
 sich die Stufen spürbar unterscheiden, und Haltenoten erst ab einer Mindestlänge (Hard ¾, Medium 1, Easy 1½ Schläge).
 
 Leichtere Stufen sind immer eine Auswahl aus Expert (die wichtigsten Noten zuerst: Eins > Viertel > Achtel >

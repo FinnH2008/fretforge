@@ -78,7 +78,8 @@ def analyze_audio(mix: np.ndarray, *, use_demucs: bool = True, progress: Progres
     duration = mix.shape[1] / aio.SAMPLE_RATE
     if stems is None:
         p("Instrumente werden getrennt …", 0.1)
-        stems = separate(mix, use_demucs=use_demucs)
+        stems = separate(mix, use_demucs=use_demucs,
+                         progress=lambda f: p("Instrumente werden getrennt …", 0.1 + 0.45 * f))
     p("Takt und Tempo werden erkannt …", 0.55)
     beats = detect_beats(stems)
     p("Noten werden erkannt …", 0.65)
@@ -106,8 +107,8 @@ def analyze_file(path: str | Path, *, use_demucs: bool = True, progress: Progres
     p("Datei wird gelesen …", 0.02)
     media = aio.probe(path)
     if not media.has_audio:
-        raise aio.MediaError("Die Datei enthält keine Audiospur.")
-    mix = aio.decode(path)
+        log.warning("ffprobe meldet keine Tonspur in %s – versuche trotzdem zu dekodieren", path)
+    mix = aio.decode(path)  # meldet selbst verständlich, wenn wirklich kein Ton drin ist
     analysis = analyze_audio(mix, use_demucs=use_demucs, progress=progress)
     analysis.media = media
     analysis.source_path = str(path)

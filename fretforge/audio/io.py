@@ -36,10 +36,13 @@ class MediaInfo:
 
 def probe(path: str | Path) -> MediaInfo:
     cmd = [_require("ffprobe"), "-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(path)]
-    res = subprocess.run(cmd, capture_output=True, text=True)
+    # Bytes lesen und selbst als UTF-8 dekodieren: Unter Windows würde text=True die Systemkodierung
+    # (cp1252) nehmen und an Sonderzeichen in Tags scheitern – dann sähe die Datei aus wie ohne Tonspur.
+    res = subprocess.run(cmd, capture_output=True)
+    stderr = res.stderr.decode("utf-8", errors="replace").strip()
     if res.returncode != 0:
-        raise MediaError(f"Datei konnte nicht gelesen werden: {res.stderr.strip()[:300]}")
-    data = json.loads(res.stdout or "{}")
+        raise MediaError(f"Datei konnte nicht gelesen werden: {stderr[:300]}")
+    data = json.loads(res.stdout.decode("utf-8", errors="replace") or "{}")
     streams = data.get("streams", [])
     fmt = data.get("format", {})
     tags: dict[str, str] = {}

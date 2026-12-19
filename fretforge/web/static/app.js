@@ -175,7 +175,11 @@
 
   // ------------------------------------------------------------------ Fortschritt
   const STEPS = ["read", "split", "beat", "notes", "meta", "build"];
-  function resetSetlist() { $$("#setlist li").forEach((li) => li.classList.remove("active", "done")); }
+  function resetSetlist() {
+    $$("#setlist li").forEach((li) => li.classList.remove("active", "done"));
+    shownPct = 0;
+    eta = { step: null, t0: 0, f0: 0 };
+  }
   function stepFor(job) {
     const m = (job.message || "").toLowerCase();
     if (job.stage === "metadata") return "meta";
@@ -185,16 +189,43 @@
     if (m.includes("noten") || m.includes("struktur") || m.includes("analyse fertig")) return "notes";
     return "read";
   }
+  // Anteil der Schritte an der Gesamtzeit (die Trennung dauert mit Abstand am längsten)
+  const STEP_WEIGHT = { read: 4, split: 50, beat: 6, notes: 18, meta: 8, build: 14 };
+  const WEIGHT_SUM = Object.values(STEP_WEIGHT).reduce((a, b) => a + b, 0);
+  let eta = { step: null, t0: 0, f0: 0 };
+  let shownPct = 0;
+
+  function fmtEta(sec) {
+    if (!isFinite(sec) || sec <= 0) return "";
+    if (sec < 60) return `noch ca. ${Math.max(5, Math.round(sec / 5) * 5)} Sek.`;
+    const m = Math.floor(sec / 60), s = Math.round((sec % 60) / 10) * 10;
+    return s >= 60 ? `noch ca. ${m + 1}:00 Min.` : `noch ca. ${m}:${String(s).padStart(2, "0")} Min.`;
+  }
+
   function setWork(frac, msg, step) {
     const idx = STEPS.indexOf(step);
+    frac = Math.max(0, Math.min(1, frac || 0));
     $$("#setlist li").forEach((li, i) => {
       li.classList.toggle("done", i < idx);
       li.classList.toggle("active", i === idx);
+      $(".pct", li).textContent = i === idx ? `${Math.floor(frac * 100)} %` : "";
     });
-    const total = Math.min(1, (idx + Math.max(0, Math.min(1, frac))) / STEPS.length);
-    $("#work-fill").style.width = `${total * 100}%`;
-    $("#work-glow").style.left = `calc(${total * 100}% - 30px)`;
+    let before = 0;
+    for (let i = 0; i < idx; i++) before += STEP_WEIGHT[STEPS[i]];
+    const total = Math.min(1, (before + STEP_WEIGHT[step] * frac) / WEIGHT_SUM);
+    // nie rückwärts springen (z. B. wenn ein Schritt seinen Fortschritt neu beginnt)
+    const pct = Math.max(shownPct, Math.floor(total * 100));
+    shownPct = pct;
+    $("#work-fill").style.width = `${pct}%`;
+    $("#work-glow").style.left = `calc(${pct}% - 30px)`;
+    $("#work-pct").textContent = pct;
+    $("#work-meter").setAttribute("aria-valuenow", pct);
     $("#work-msg").textContent = msg;
+    // Restzeit der Trennung aus dem bisherigen Tempo schätzen
+    const nowS = performance.now() / 1000;
+    if (eta.step !== step) eta = { step, t0: nowS, f0: frac };
+    const done = frac - eta.f0, spent = nowS - eta.t0;
+    $("#work-eta").textContent = step === "split" && done > 0.04 && spent > 3 ? fmtEta(spent / done * (1 - frac)) : "";
   }
 
   function startPolling() {
@@ -220,7 +251,9 @@
           }
           setWork(frac, job.message, step);
         } else {
-          $("#dl-sub").textContent = job.message;
+          const pct = Math.floor(100 * Math.max(0, Math.min(1, job.progress || 0)));
+          $("#dl-sub").textContent = `${job.message} ${pct} %`;
+          $("#dl-progress").style.width = `${pct}%`;
         }
       } catch (err) {
         fail(err.message);
@@ -305,6 +338,7 @@
     renderRating((r.rating || {})[state.inst] ?? 0);
     $("#dl-sub").textContent = `.sng herunterladen · ${(r.size / 1048576).toFixed(1)} MB`;
     $("#download").href = `/api/jobs/${job.id}/download`;
+    $("#dl-progress").style.width = "0%";
     $("#download").classList.remove("busy");
     state.dirty = false;
     state.refetchLyrics = false;
@@ -355,7 +389,8 @@
     };
     $("#rebuild").hidden = true;
     $("#download").classList.add("busy");
-    $("#dl-sub").textContent = "wird neu gebaut …";
+    $("#dl-sub").textContent = "wird neu gebaut … 0 %";
+    $("#dl-progress").style.width = "0%";
     stop();
     try {
       await api(`/api/jobs/${state.jobId}/rebuild`, {

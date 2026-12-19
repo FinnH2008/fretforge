@@ -96,18 +96,20 @@
           <div class="np-file" id="work-file">song.mp3</div>
         </div>
         <ol class="setlist" id="setlist">
-          <li data-step="read"><span class="n">01</span>Datei lesen</li>
-          <li data-step="split"><span class="n">02</span>Instrumente trennen</li>
-          <li data-step="beat"><span class="n">03</span>Takt &amp; Tempo finden</li>
-          <li data-step="notes"><span class="n">04</span>Noten hören</li>
-          <li data-step="meta"><span class="n">05</span>Songinfos, Cover &amp; Text suchen</li>
-          <li data-step="build"><span class="n">06</span>Chart bauen &amp; verpacken</li>
+          <li data-step="read"><span class="n">01</span>Datei lesen<em class="pct"></em></li>
+          <li data-step="split"><span class="n">02</span>Instrumente trennen<em class="pct"></em></li>
+          <li data-step="beat"><span class="n">03</span>Takt &amp; Tempo finden<em class="pct"></em></li>
+          <li data-step="notes"><span class="n">04</span>Noten hören<em class="pct"></em></li>
+          <li data-step="meta"><span class="n">05</span>Songinfos, Cover &amp; Text suchen<em class="pct"></em></li>
+          <li data-step="build"><span class="n">06</span>Chart bauen &amp; verpacken<em class="pct"></em></li>
         </ol>
-        <div class="meter" aria-hidden="true">
+        <div class="work-pct" aria-live="off"><b id="work-pct">0</b><span>%</span></div>
+        <div class="meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="work-meter">
           <div class="meter-fill" id="work-fill"></div>
           <div class="meter-glow" id="work-glow"></div>
         </div>
         <div class="work-msg" id="work-msg">Wartet …</div>
+        <div class="work-eta" id="work-eta"></div>
         <div class="equalizer" aria-hidden="true">
           <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
         </div>
@@ -186,6 +188,7 @@
         </div>
         <button class="btn ghost" id="rebuild" hidden>↻ Neu bauen</button>
         <a class="btn big" id="download" href="#" download>
+          <span class="btn-progress" id="dl-progress"></span>
           <span class="btn-top">Auf die Bühne</span>
           <span class="btn-sub" id="dl-sub">.sng herunterladen</span>
         </a>

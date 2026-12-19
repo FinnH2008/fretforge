@@ -239,8 +239,8 @@ def build_candidates(features: dict[str, SourceFeatures], plans: list[SectionPla
         else:
             pitch = o.pitch
         if src in ("groove", "hybrid") and level == 3:
-            # Sechzehntel aus Schlagzeug/Bass (Ghost-Notes, Doppel-Bass) sind selten Gitarrenrhythmus
-            strength *= 0.6
+            # Sechzehntel aus Schlagzeug/Bass (Ghost-Notes, Doppel-Bass) sind seltener Gitarrenrhythmus
+            strength *= 0.75
         cand = Candidate(tick=tick, time=grid.tick_to_sec(tick), level=level, strength=float(strength),
                          pitch=pitch, chord=o.chord, duration=o.duration, source=src, kind=o.kind)
         old = by_tick.get(tick)

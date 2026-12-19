@@ -22,14 +22,7 @@ OutputDir=..\dist
 OutputBaseFilename={#OutName}
 SetupIconFile=fretforge.ico
 UninstallDisplayIcon={app}\FretForge.exe
-#ifdef Spanning
-; GPU-Version: zu groß für eine Datei – Installer + .bin-Dateien (alle in denselben Ordner laden)
-DiskSpanning=yes
-DiskSliceSize=1900000000
-Compression=lzma2/max
-#else
 Compression=lzma2/fast
-#endif
 SolidCompression=no
 ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64

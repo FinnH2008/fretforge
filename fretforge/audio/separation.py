@@ -9,6 +9,7 @@ from __future__ import annotations
 import functools
 import logging
 import os
+import threading
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -72,6 +73,31 @@ def device_info() -> dict:
             "cuda_build": torch.version.cuda is not None}  # GPU-Version installiert, aber keine Karte gefunden
 
 
+class _ProgressTqdm:
+    """Ersetzt während der Trennung das tqdm-Modul in demucs.apply und meldet den Fortschritt weiter.
+
+    Demucs zerlegt den Song in Abschnitte und zeigt den Fortschritt sonst nur auf der Konsole an.
+    Bei mehreren Modellen (Bag of Models) läuft die Schleife einmal je Modell.
+    """
+
+    def __init__(self, callback, n_models: int):
+        self.callback = callback
+        self.n_models = max(1, n_models)
+        self.round = 0
+
+    def tqdm(self, iterable, **_):
+        items = list(iterable)
+        total = max(1, len(items))
+        r = self.round
+        self.round += 1
+        for i, item in enumerate(items):
+            yield item
+            self.callback(min(1.0, (min(r, self.n_models - 1) + (i + 1) / total) / self.n_models))
+
+
+_TQDM_LOCK = threading.Lock()
+
+
 def separate_demucs(mix: np.ndarray, progress=None) -> dict[str, np.ndarray]:
     import torch
     from demucs.apply import apply_model
@@ -88,9 +114,18 @@ def separate_demucs(mix: np.ndarray, progress=None) -> dict[str, np.ndarray]:
     device = _device()
 
     def run(dev):
-        with torch.no_grad():
-            return apply_model(model, wav[None], device=dev, shifts=1, split=True, overlap=0.25,
-                               progress=False, num_workers=0)[0]
+        import demucs.apply as dapply
+
+        n_models = len(getattr(model, "models", [model]))
+        with _TQDM_LOCK, torch.no_grad():
+            original = dapply.tqdm
+            if progress is not None:
+                dapply.tqdm = _ProgressTqdm(progress, n_models)
+            try:
+                return apply_model(model, wav[None], device=dev, shifts=1, split=True, overlap=0.25,
+                                   progress=progress is not None, num_workers=0)[0]
+            finally:
+                dapply.tqdm = original
 
     try:
         out = run(device)
@@ -118,10 +153,11 @@ def separate_hpss(mix: np.ndarray) -> dict[str, np.ndarray]:
     return {"harmonic": np.array(harm, dtype=np.float32), "percussive": np.array(perc, dtype=np.float32)}
 
 
-def separate(mix: np.ndarray, use_demucs: bool = True) -> Stems:
+def separate(mix: np.ndarray, use_demucs: bool = True, progress=None) -> Stems:
+    """progress(frac) wird während der Demucs-Trennung mit 0..1 aufgerufen."""
     if use_demucs and demucs_available():
         try:
-            return Stems(mix=mix, stems=separate_demucs(mix), separated=True)
+            return Stems(mix=mix, stems=separate_demucs(mix, progress=progress), separated=True)
         except Exception as exc:  # z. B. Modell nicht ladbar (offline)
             log.warning("Demucs-Trennung fehlgeschlagen, nutze HPSS: %s", exc)
     return Stems(mix=mix, stems=separate_hpss(mix), separated=False)
