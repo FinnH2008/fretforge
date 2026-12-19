@@ -157,9 +157,13 @@
     xhr.send(fd);
   }
 
-  function fail(msg) {
+  function fail(msg, report) {
     clearInterval(state.poll);
     $("#error-text").textContent = msg;
+    // Ohne Bericht vom Server (z. B. Verbindungsabbruch) einen kurzen eigenen bauen
+    $("#report-text").textContent = report ||
+      `FretForge-Fehlerbericht\nVersion:  ${state.buildLabel || "?"}\nBrowser:  ${navigator.userAgent}\nZeit:     ${new Date().toISOString()}\n\nMeldung:\n${msg}`;
+    $("#error-report").open = false;
     screen("error");
   }
   $("#retry").addEventListener("click", () => screen("drop"));
@@ -234,7 +238,7 @@
       try {
         const job = await api(`/api/jobs/${state.jobId}`);
         state.job = job;
-        if (job.stage === "error") return fail(job.error || "Unbekannter Fehler");
+        if (job.stage === "error") return fail(job.error || "Unbekannter Fehler", job.report);
         if (job.stage === "done") {
           clearInterval(state.poll);
           await showResult(job);
@@ -952,4 +956,112 @@
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
+
+  // ------------------------------------------------------------------ Version, Neuigkeiten, Update, Protokoll
+  const infoDialog = $("#info-dialog");
+  const download = (name, text) => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  };
+  const copyText = (text) => (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject())
+    .then(() => toast("Kopiert."), () => toast("Kopieren nicht möglich – bitte Text markieren."));
+  $("#report-copy").addEventListener("click", () => copyText($("#report-text").textContent));
+  $("#report-save").addEventListener("click", () => download("fretforge-fehlerbericht.txt", $("#report-text").textContent));
+  $("#log-copy").addEventListener("click", () => copyText($("#log-text").textContent));
+  $("#log-save").addEventListener("click", () => download("fretforge-protokoll.txt", $("#log-text").textContent));
+
+  function loadLog() {
+    $("#log-text").textContent = "…";
+    api("/api/log").then((r) => { $("#log-text").textContent = r.report; })
+      .catch(() => { $("#log-text").textContent = "Server nicht erreichbar."; });
+  }
+  $("#log-refresh").addEventListener("click", loadLog);
+
+  function showTab(name) {
+    document.querySelectorAll(".info-dialog .tab").forEach((t) => t.classList.toggle("on", t.dataset.tab === name));
+    ["news", "update", "log"].forEach((n) => { $("#tab-" + n).hidden = n !== name; });
+    if (name === "log") loadLog();
+    if (name === "update") renderUpdate(true);
+  }
+  document.querySelectorAll(".info-dialog .tab").forEach((t) => t.addEventListener("click", () => showTab(t.dataset.tab)));
+  $("#info-close").addEventListener("click", () => infoDialog.close());
+  infoDialog.addEventListener("click", (e) => { if (e.target === infoDialog) infoDialog.close(); });
+  function openInfo(tab = "news") {
+    $("#info-title").textContent = state.buildLabel || "Info";
+    if (!infoDialog.open) infoDialog.showModal();
+    showTab(tab);
+    localStorage.setItem("ff-seen-build", String(state.build || 0));
+  }
+  $("#info-open").addEventListener("click", () => openInfo("news"));
+  $("#update-pill").addEventListener("click", () => openInfo("update"));
+
+  const mdLite = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`(.+?)`/g, "<code>$1</code>");
+  api("/api/changelog").then((c) => {
+    $("#tab-news").innerHTML = (c.entries || []).map((e, i) =>
+      `<section class="news${i === 0 ? " first" : ""}"><h4>${esc(e.title)}</h4><ul>${e.items.map((x) => `<li>${mdLite(x)}</li>`).join("")}</ul></section>`
+    ).join("") || "<p class='mb-hint'>Noch keine Einträge.</p>";
+  }).catch(() => { $("#tab-news").textContent = "Neuigkeiten konnten nicht geladen werden."; });
+
+  let updateInfo = null;
+  function renderUpdate(force) {
+    const box = $("#tab-update");
+    box.innerHTML = "<p class='mb-hint'>Suche nach Updates …</p>";
+    api("/api/update" + (force ? "?force=true" : "")).then((u) => {
+      updateInfo = u;
+      const notes = u.notes ? `<pre class="logbox">${esc(u.notes)}</pre>` : "";
+      if (u.available) {
+        box.innerHTML = `<p><b>Build ${u.latest}</b> ist verfügbar (du hast Build ${u.current}).` +
+          (u.size ? ` Download etwa ${Math.round(u.size / 1048576)} MB.` : "") + `</p>${notes}` +
+          (u.can_install
+            ? `<button class="btn big" id="upd-go" type="button"><span class="btn-progress" id="upd-bar"></span><span id="upd-label">Jetzt aktualisieren</span></button>
+               <p class="mb-hint">FretForge lädt das Update, schließt sich, installiert und startet neu. Deine Songs bleiben erhalten.</p>`
+            : `<a class="btn" href="${esc(u.page)}" target="_blank" rel="noopener">Release-Seite öffnen</a>
+               <p class="mb-hint">Automatisch installieren geht nur in der installierten Windows-App.</p>`);
+        const go = $("#upd-go");
+        if (go) go.addEventListener("click", startUpdate);
+      } else if (u.error) {
+        box.innerHTML = `<p>Update-Prüfung nicht möglich.</p><p class="mb-hint">${esc(u.error)}</p>
+          <a class="btn ghost" href="${esc(u.page)}" target="_blank" rel="noopener">Release-Seite öffnen</a>`;
+      } else {
+        box.innerHTML = `<p>Du bist auf dem neuesten Stand${u.current ? ` (Build ${u.current})` : ""}.</p>`;
+      }
+    }).catch(() => { box.innerHTML = "<p>Update-Prüfung nicht möglich.</p>"; });
+  }
+
+  function startUpdate() {
+    const btn = $("#upd-go");
+    btn.disabled = true;
+    btn.classList.add("busy");
+    api("/api/update/install", { method: "POST" }).then(() => {
+      const t = setInterval(() => {
+        api("/api/update/status").then((s) => {
+          $("#upd-bar").style.width = Math.round((s.progress || 0) * 100) + "%";
+          $("#upd-label").textContent = s.stage === "error" ? s.error : `${s.message} ${Math.round((s.progress || 0) * 100)} %`;
+          if (s.stage === "error") { clearInterval(t); btn.disabled = false; btn.classList.remove("busy"); }
+        }).catch(() => { clearInterval(t); $("#upd-label").textContent = "FretForge startet neu …"; });
+      }, 700);
+    }).catch((e) => { btn.disabled = false; btn.classList.remove("busy"); $("#upd-label").textContent = String(e.message || e); });
+  }
+
+  api("/api/health").then((h) => {
+    const b = h.build || {};
+    state.build = b.build || 0;
+    state.buildLabel = b.label || "";
+    $("#build-label").textContent = b.build ? `Build ${b.build}` : "Info";
+    $("#info-open").title = `${b.label || ""} – Neuigkeiten, Update, Protokoll`;
+    // nach einem Update einmal die Neuigkeiten zeigen
+    const seen = Number(localStorage.getItem("ff-seen-build") || 0);
+    if (state.build && seen && state.build > seen) setTimeout(() => openInfo("news"), 600);
+    if (!seen) localStorage.setItem("ff-seen-build", String(state.build));
+    if (b.build) api("/api/update").then((u) => {
+      if (u.available) {
+        const pill = $("#update-pill");
+        pill.hidden = false;
+        pill.textContent = `Update: Build ${u.latest}`;
+      }
+    }).catch(() => {});
+  }).catch(() => {});
 })();

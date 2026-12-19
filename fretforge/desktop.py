@@ -76,15 +76,11 @@ def _free_port() -> int:
 
 
 def _banner(url: str) -> None:
+    from . import buildinfo
+
     if os.name == "nt":
-        os.system("title FretForge")
-    print()
-    print("  ███  FRETFORGE")
-    print("  ███  Song rein. Chart raus.")
-    print()
-    print(f"  Läuft auf {url}")
-    print("  Dieses Fenster offen lassen. Zum Beenden einfach schließen.")
-    print()
+        os.system(f"title FretForge Build {buildinfo.BUILD or 'dev'}")
+    print(buildinfo.banner(url))
 
 
 def run_app() -> None:
@@ -137,6 +133,26 @@ def run_files(files: list[str]) -> int:
 
 
 def main() -> None:
+    try:
+        _main()
+    except SystemExit:
+        raise
+    except BaseException:  # Absturz: Bericht zeigen und das Fenster offen lassen, sonst sieht man ihn nie
+        import traceback
+
+        from . import diagnostics
+
+        print("\n  FretForge ist abgestürzt. Diesen Bericht bitte weitergeben:\n")
+        print(diagnostics.build_report("Absturz beim Start", traceback.format_exc()))
+        if getattr(sys, "frozen", False) and sys.stdin and sys.stdin.isatty():
+            try:
+                input("\n  Enter drücken zum Schließen …")
+            except EOFError:
+                pass
+        sys.exit(1)
+
+
+def _main() -> None:
     args = [a for a in sys.argv[1:] if not a.startswith("-psn_")]
     if args and args[0] in ("serve", "--cli"):
         from .cli import main as cli_main

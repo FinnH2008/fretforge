@@ -16,17 +16,23 @@ jobs:
     outputs:
       tag: ${{ steps.t.outputs.tag }}
     steps:
+      - uses: actions/checkout@v4
       - id: t
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$GITHUB_REF_TYPE" = tag ]; then tag="$GITHUB_REF_NAME"; pre=""; else tag=windows-dev; pre="--prerelease"; fi
           gh release delete "$tag" -R "$GITHUB_REPOSITORY" -y --cleanup-tag 2>/dev/null || true
+          {
+            echo "**FretForge-Setup.exe** installieren, oder **FretForge-portable.zip** entpacken und FretForge.exe starten."
+            echo
+            awk '/^## /{n++} n==1' fretforge/CHANGELOG.md
+            echo
+            echo "<!-- build:$GITHUB_RUN_NUMBER commit:$GITHUB_SHA -->"
+          } > notes.md
           gh release create "$tag" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" $pre \
-            --title "FretForge für Windows ($tag)" \
-            --notes "Windows-App von FretForge ($GITHUB_SHA).
-
-          **FretForge-Setup.exe** installieren, oder **FretForge-portable.zip** entpacken und FretForge.exe starten."
+            --title "FretForge für Windows ($tag) · Build $GITHUB_RUN_NUMBER" \
+            --notes-file notes.md
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
   build:
@@ -58,6 +64,14 @@ jobs:
           Copy-Item ffx/*/bin/ffmpeg.exe, ffx/*/bin/ffprobe.exe build/ffmpeg/
           if (-not (& build/ffmpeg/ffmpeg.exe -hide_banner -encoders | Select-String libopus)) { throw "ffmpeg ohne libopus" }
           "$PWD\build\ffmpeg" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+
+      - name: Build-Nummer eintragen
+        shell: pwsh
+        run: |
+          $sha = $env:GITHUB_SHA.Substring(0, 7)
+          $date = Get-Date -Format "dd.MM.yyyy HH:mm"
+          "BUILD = $env:GITHUB_RUN_NUMBER`nCOMMIT = '$sha'`nBUILT = '$date UTC'" | Out-File -Encoding ascii fretforge/_build.py
+          Get-Content fretforge/_build.py
 
       - name: Tests
         run: pytest -q

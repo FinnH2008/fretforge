@@ -1,0 +1,89 @@
+"""Build-Nummer, Changelog, Update-Prüfung und Fehlerbericht."""
+
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from fretforge import buildinfo, diagnostics, update
+from fretforge.web import server
+
+REL = {
+    "html_url": "https://github.com/x/y/releases/tag/windows-dev",
+    "body": "Neu: Dinge\n\n<!-- build:42 commit:abc -->",
+    "assets": [
+        {"name": "FretForge-portable.zip", "browser_download_url": "https://github.com/x/zip", "size": 1},
+        {"name": "FretForge-Setup.exe", "browser_download_url": "https://github.com/x/y/releases/download/windows-dev/FretForge-Setup.exe",
+         "size": 300 * 1048576, "state": "uploaded", "digest": "sha256:" + "0" * 64},
+    ],
+}
+
+
+def test_parse_release():
+    p = update.parse_release(REL)
+    assert p["latest"] == 42 and p["asset_url"].endswith("FretForge-Setup.exe")
+    assert "build:" not in p["notes"] and "Neu: Dinge" in p["notes"]
+
+
+def test_update_offered_only_when_newer(monkeypatch):
+    monkeypatch.setattr(update, "_fetch_release", lambda: REL)
+    monkeypatch.setattr(buildinfo, "BUILD", 41)
+    assert update.check(force=True)["available"] is True
+    monkeypatch.setattr(buildinfo, "BUILD", 42)
+    assert update.check(force=True)["available"] is False
+    monkeypatch.setattr(buildinfo, "BUILD", 0)  # Entwicklungsstand: nie anbieten
+    assert update.check(force=True)["available"] is False
+
+
+def test_update_without_asset_is_not_offered(monkeypatch):
+    rel = dict(REL, assets=[])
+    monkeypatch.setattr(update, "_fetch_release", lambda: rel)
+    monkeypatch.setattr(buildinfo, "BUILD", 1)
+    assert update.check(force=True)["available"] is False
+
+
+def test_update_check_never_raises(monkeypatch):
+    def boom():
+        raise LookupError("privat")
+
+    monkeypatch.setattr(update, "_fetch_release", boom)
+    r = update.check(force=True)
+    assert r["available"] is False and "privat" in r["error"]
+
+
+def test_changelog_is_parsed():
+    entries = update.changelog()
+    assert entries and entries[0]["items"]
+
+
+def test_banner_shows_build(monkeypatch):
+    monkeypatch.setattr(buildinfo, "BUILD", 7)
+    monkeypatch.setattr(buildinfo, "COMMIT", "abc1234")
+    text = buildinfo.banner("http://127.0.0.1:8765/")
+    assert "Build 7" in text and "abc1234" in text and "127.0.0.1:8765" in text
+    assert "_____" in text  # ASCII-Schriftzug
+
+
+def test_report_hides_home_directory():
+    home = str(Path.home())
+    rep = diagnostics.build_report("kaputt", f'File "{home}/musik/x.flac", line 3')
+    assert home not in rep and "kaputt" in rep and buildinfo.label() in rep
+
+
+def test_api_exposes_build_changelog_and_log():
+    c = TestClient(server.app)
+    assert "label" in c.get("/api/health").json()["build"]
+    assert c.get("/api/changelog").json()["entries"]
+    assert "FretForge-Fehlerbericht" in c.get("/api/log").json()["report"]
+    assert c.get("/api/update").status_code == 200
+
+
+def test_failed_job_carries_report(tmp_path):
+    job = server.Job(id="t1", filename="Layla.flac", dir=tmp_path)
+    server.JOBS["t1"] = job
+    server._process(job, tmp_path / "gibt-es-nicht.flac")
+    c = TestClient(server.app)
+    data = c.get("/api/jobs/t1").json()
+    assert data["stage"] == "error"
+    assert "FretForge-Fehlerbericht" in data["report"] and "Traceback" in data["report"]
+    assert "Layla" not in data["report"]  # Dateiname bleibt privat
+    server.JOBS.pop("t1", None)

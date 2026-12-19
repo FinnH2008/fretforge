@@ -46,4 +46,4 @@ Name: "{autoprograms}\FretForge"; Filename: "{app}\FretForge.exe"
 Name: "{autodesktop}\FretForge"; Filename: "{app}\FretForge.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\FretForge.exe"; Description: "{cm:LaunchProgram,FretForge}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\FretForge.exe"; Description: "{cm:LaunchProgram,FretForge}"; Flags: nowait postinstall

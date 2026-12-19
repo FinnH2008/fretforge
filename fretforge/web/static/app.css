@@ -465,3 +465,33 @@ body.playing .play { opacity: 0; pointer-events: none; transform: translate(-50%
 .mb-len { text-align: right; font-variant-numeric: tabular-nums; color: var(--mute); font-size: 13px; display: flex; flex-direction: column; gap: 3px; }
 .mb-len em { font-style: normal; font-size: 11px; color: var(--lime); }
 @media (max-width: 640px) { .mb-fields { grid-template-columns: 1fr; } }
+
+/* Version, Info, Fehlerbericht */
+.top-right { display: flex; align-items: center; gap: 10px; }
+.info-btn, .update-pill { border: 1px solid var(--line); background: rgba(255, 255, 255, .04); color: var(--mute);
+  border-radius: 999px; padding: 7px 13px; font: 600 12px var(--text); cursor: pointer; transition: all .2s; white-space: nowrap; }
+.info-btn:hover { color: var(--ink); border-color: var(--magenta); }
+.update-pill { color: var(--ink); border-color: rgba(190, 255, 80, .5); background: rgba(190, 255, 80, .1); animation: pulseUpd 2.2s ease-in-out infinite; }
+.update-pill[hidden] { display: none; }
+@keyframes pulseUpd { 50% { box-shadow: 0 0 18px rgba(190, 255, 80, .35); } }
+.report { max-width: 720px; margin: 22px auto 0; text-align: left; border: 1px solid var(--line); border-radius: 14px;
+  background: rgba(255, 255, 255, .03); padding: 10px 14px; }
+.report summary { cursor: pointer; color: var(--mute); font-weight: 600; font-size: 14px; }
+.report[open] summary { margin-bottom: 10px; color: var(--ink); }
+.report pre, .logbox { margin: 0; max-height: 280px; overflow: auto; padding: 12px; border-radius: 10px; background: rgba(0, 0, 0, .35);
+  color: #d8d0f0; font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
+.report-actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.btn.ghost { background: rgba(255, 255, 255, .06); box-shadow: none; color: var(--ink); }
+.btn.ghost:hover { background: rgba(255, 43, 214, .14); }
+.tabs { display: flex; gap: 6px; margin: 2px 0 12px; }
+.tab { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--mute); font: 700 13px var(--text);
+  padding: 8px 12px; cursor: pointer; }
+.tab.on { color: var(--ink); border-color: var(--magenta); }
+.tab-body { overflow-y: auto; min-height: 140px; max-height: 56vh; padding-right: 4px; }
+.tab-body[hidden] { display: none; }
+.news { margin: 0 0 16px; }
+.news h4 { margin: 0 0 6px; font: 800 15px var(--display); color: var(--ink); }
+.news.first h4 { color: var(--lime); }
+.news ul { margin: 0; padding-left: 18px; color: var(--mute); font-size: 14px; line-height: 1.55; }
+.news code { background: rgba(255, 255, 255, .08); padding: 1px 5px; border-radius: 5px; }
+@media (max-width: 640px) { .update-pill, #engine .label { display: none; } }

@@ -1,0 +1,24 @@
+# Änderungen
+
+## Neu: Build-Nummer, Fehlerberichte, Changelog und Updates
+- Konsole und App zeigen jetzt die Build-Nummer. Oben rechts in der App öffnet "Info" Version, Neuigkeiten und Protokoll.
+- Fehlerberichte lassen sich einblenden, kopieren und als Datei speichern. Persönliche Pfade werden entfernt.
+- Die App prüft beim Start, ob es eine neuere Version gibt, und bietet die Installation an.
+- Stürzt die App beim Start ab, bleibt das Konsolenfenster mit dem Bericht offen.
+
+## Bessere Notenplatzierung
+- Barré (schwarz und weiß gleichzeitig) nur noch auf Profi und nur bei den stärksten Akkorden (etwa 15 %).
+- Normale Akkorde sind zwei benachbarte Bünde in einer Reihe, wie in den offiziellen Songs.
+- Wiederholte Riffs bekommen dieselben Bünde. Töne werden vorher geglättet, damit weniger gesprungen wird.
+
+## MusicBrainz-Suche und härteres Profi
+- "Falscher Song? Selbst suchen": Treffer wählen, dann werden Infos, Cover und Songtext neu geholt.
+- Profi ist deutlich dichter und anspruchsvoller. Schwer wurde ebenfalls angehoben.
+- Fortschrittsbalken mit Prozent und Restzeit bei der Trennung.
+
+## FLAC-Dateien unter Windows
+- FLAC-Dateien mit Sonderzeichen in den Tags wurden als "keine Audiospur" abgelehnt. Behoben.
+
+## Soli und Windows-App
+- Soli werden erkannt und für Clone Hero markiert.
+- Windows-App mit Installer und portabler ZIP.

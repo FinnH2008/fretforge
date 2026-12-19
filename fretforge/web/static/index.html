@@ -25,8 +25,14 @@
       </span>
       <span class="wordmark">Fret<b>Forge</b></span>
     </a>
-    <div class="status-pill" id="engine" title="Stem-Trennung">
-      <span class="dot"></span><span class="label">verbinde …</span>
+    <div class="top-right">
+      <button class="update-pill" id="update-pill" type="button" hidden>Update verfügbar</button>
+      <div class="status-pill" id="engine" title="Stem-Trennung">
+        <span class="dot"></span><span class="label">verbinde …</span>
+      </div>
+      <button class="info-btn" id="info-open" type="button" title="Version, Neuigkeiten, Protokoll">
+        <span id="build-label">Info</span>
+      </button>
     </div>
   </header>
 
@@ -204,6 +210,14 @@
       <h2>Saite gerissen.</h2>
       <p id="error-text">Etwas ist schiefgelaufen.</p>
       <button class="btn" id="retry">Nochmal versuchen</button>
+      <details class="report" id="error-report">
+        <summary>Fehlerbericht anzeigen</summary>
+        <pre id="report-text"></pre>
+        <div class="report-actions">
+          <button class="btn ghost" id="report-copy" type="button">Kopieren</button>
+          <button class="btn ghost" id="report-save" type="button">Als Datei speichern</button>
+        </div>
+      </details>
     </section>
   </main>
 
@@ -229,6 +243,33 @@
       <div class="mb-hint" id="mb-hint">Danach werden Infos, Cover und Songtext neu geholt und der Chart neu gebaut.</div>
       <ul class="mb-results" id="mb-results"></ul>
     </form>
+  </dialog>
+  <dialog class="mb-dialog info-dialog" id="info-dialog">
+    <div class="mb-form">
+      <div class="mb-head">
+        <div>
+          <div class="mb-kicker">FretForge</div>
+          <h3 id="info-title">Info</h3>
+        </div>
+        <button class="mb-close" id="info-close" type="button" aria-label="Schließen">✕</button>
+      </div>
+      <div class="tabs" role="tablist">
+        <button class="tab on" data-tab="news" type="button">Neuigkeiten</button>
+        <button class="tab" data-tab="update" type="button">Update</button>
+        <button class="tab" data-tab="log" type="button">Protokoll</button>
+      </div>
+      <div class="tab-body" id="tab-news"></div>
+      <div class="tab-body" id="tab-update" hidden></div>
+      <div class="tab-body" id="tab-log" hidden>
+        <p class="mb-hint">Die letzten Meldungen der App, ohne persönliche Pfade. Zum Weitergeben bei Problemen.</p>
+        <pre class="logbox" id="log-text">…</pre>
+        <div class="report-actions">
+          <button class="btn ghost" id="log-refresh" type="button">Aktualisieren</button>
+          <button class="btn ghost" id="log-copy" type="button">Kopieren</button>
+          <button class="btn ghost" id="log-save" type="button">Als Datei speichern</button>
+        </div>
+      </div>
+    </div>
   </dialog>
   <script src="app.js"></script>
 </body>

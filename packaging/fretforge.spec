@@ -24,9 +24,10 @@ for pkg in ("librosa", "demucs", "lazy_loader", "soundfile", "julius", "openunmi
     hidden += h
 hidden += collect_submodules("uvicorn") + collect_submodules("sklearn.utils") + [
     "sklearn.cluster", "sklearn.decomposition", "sklearn.neighbors", "fastapi", "multipart", "python_multipart",
-    "httpx", "anyio._backends._asyncio", "websockets", "httptools", "fretforge.web.server",
+    "fretforge._build", "httpx", "anyio._backends._asyncio", "websockets", "httptools", "fretforge.web.server",
 ]
-datas += [(str(ROOT / "fretforge" / "web" / "static"), "fretforge/web/static")]
+datas += [(str(ROOT / "fretforge" / "web" / "static"), "fretforge/web/static"),
+          (str(ROOT / "fretforge" / "CHANGELOG.md"), "fretforge")]
 if (BUILD / "models").is_dir():
     datas += [(str(BUILD / "models"), "models")]
 if (BUILD / "ffmpeg").is_dir():

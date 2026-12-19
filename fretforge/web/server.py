@@ -9,6 +9,7 @@ import shutil
 import tempfile
 import threading
 import time
+import traceback
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -20,6 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from .. import buildinfo, diagnostics, update
 from ..audio import io as aio
 from ..audio.separation import demucs_available, device_info
 from ..charting.events import MODES
@@ -29,6 +31,7 @@ from ..meta.lyrics import fetch_lyrics
 from ..pipeline import Analysis, BuildOptions, BuildResult, SongMeta, analyze_file, build_package
 
 log = logging.getLogger("fretforge")
+diagnostics.install()
 STATIC = Path(__file__).parent / "static"
 WORK = Path(os.environ.get("FRETFORGE_WORKDIR", tempfile.gettempdir())) / "fretforge-jobs"
 MAX_UPLOAD_MB = int(os.environ.get("FRETFORGE_MAX_UPLOAD_MB", "1024"))
@@ -45,6 +48,7 @@ class Job:
     progress: float = 0.0
     message: str = "Wartet …"
     error: str = ""
+    trace: str = ""
     created: float = field(default_factory=time.time)
     analysis: Analysis | None = None
     meta: SongMeta = field(default_factory=SongMeta)
@@ -146,6 +150,7 @@ def _process(job: Job, path: Path):
         log.exception("Job %s fehlgeschlagen", job.id)
         _set(job, "error", message="Fehler")
         job.error = str(exc) or exc.__class__.__name__
+        job.trace = traceback.format_exc()
 
 
 def _safe_name(s: str) -> str:
@@ -160,10 +165,18 @@ def _job(jid: str) -> Job:
     return job
 
 
+def _report(job: Job) -> str:
+    ctx = {"Datei": (Path(job.filename).suffix or "?").lower() + " (Name nicht enthalten)", "Schritt": job.message}
+    if job.analysis is not None:
+        ctx["Audio"] = f"{job.analysis.duration:.0f} s" if hasattr(job.analysis, "duration") else "gelesen"
+    return diagnostics.build_report(job.error, job.trace, ctx)
+
+
 def _job_json(job: Job) -> dict:
     out = {
         "id": job.id, "filename": job.filename, "stage": job.stage, "progress": round(job.progress, 3),
         "message": job.message, "error": job.error,
+        "report": _report(job) if job.stage == "error" else "",
         "meta": {"title": job.meta.title, "artist": job.meta.artist, "album": job.meta.album, "year": job.meta.year,
                  "genre": job.meta.genre, "cover": bool(job.meta.cover_jpg),
                  "lyrics": ("synced" if job.meta.lyrics and job.meta.lyrics.synced else
@@ -192,7 +205,44 @@ def _job_json(job: Job) -> dict:
 @app.get("/api/health")
 def health():
     return {"ok": True, "demucs": demucs_available(), "offline": OFFLINE, "modes": list(MODES),
-            "device": device_info()}
+            "device": device_info(), "build": buildinfo.info()}
+
+
+@app.get("/api/about")
+def about():
+    return buildinfo.info()
+
+
+@app.get("/api/changelog")
+def changelog():
+    return {"entries": update.changelog()}
+
+
+@app.get("/api/log")
+def log_report():
+    """Protokoll der letzten Meldungen, immer abrufbar (Info > Protokoll)."""
+    return {"report": diagnostics.build_report(context={"Protokoll": "letzte Meldungen"})}
+
+
+@app.get("/api/update")
+def update_check(force: bool = False):
+    if OFFLINE:
+        return {"current": buildinfo.BUILD, "latest": 0, "available": False, "notes": "", "page": "",
+                "can_install": False, "size": 0, "error": "Offline-Modus"}
+    return update.check(force=force)
+
+
+@app.post("/api/update/install")
+def update_install():
+    try:
+        return update.start_install()
+    except RuntimeError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/api/update/status")
+def update_status():
+    return update.status()
 
 
 @app.post("/api/jobs")
@@ -313,7 +363,8 @@ def identify(jid: str, req: IdentifyRequest):
         except Exception as exc:
             log.exception("Übernehmen fehlgeschlagen")
             _set(job, "error", message="Fehler")
-            job.error = str(exc)
+            job.error = str(exc) or exc.__class__.__name__
+            job.trace = traceback.format_exc()
 
     _set(job, "building", 0.0, "Treffer wird übernommen …")
     BUILDER.submit(run)
@@ -351,7 +402,8 @@ def rebuild(jid: str, req: RebuildRequest):
         except Exception as exc:
             log.exception("Rebuild fehlgeschlagen")
             _set(job, "error", message="Fehler")
-            job.error = str(exc)
+            job.error = str(exc) or exc.__class__.__name__
+            job.trace = traceback.format_exc()
 
     _set(job, "building", 0.0, "Chart wird neu gebaut …")
     BUILDER.submit(run)
@@ -457,6 +509,7 @@ def main():
     ap.add_argument("--host", default=os.environ.get("HOST", "0.0.0.0"))
     ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8000")))
     args = ap.parse_args()
+    print(buildinfo.banner(f"http://{args.host}:{args.port}/"))
     logging.basicConfig(level=logging.INFO)
     uvicorn.run(app, host=args.host, port=args.port)
 
