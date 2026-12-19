@@ -103,4 +103,10 @@ def extract_video(path: str | Path, out_path: str | Path) -> bool:
     res = subprocess.run([ff, "-v", "error", "-nostdin", "-y", "-i", str(path), "-map", "0:v:0", "-an",
                           "-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-vf", "scale=-2:'min(720,ih)'",
                           str(out_path)], capture_output=True)
+    if res.returncode == 0:
+        return True
+    # ffmpeg-Builds ohne x264 (z. B. LGPL-Build in der Windows-App): eingebauter MPEG-4-Encoder
+    res = subprocess.run([ff, "-v", "error", "-nostdin", "-y", "-i", str(path), "-map", "0:v:0", "-an",
+                          "-c:v", "mpeg4", "-q:v", "5", "-vf", "scale=-2:'min(720,ih)'", str(out_path)],
+                         capture_output=True)
     return res.returncode == 0

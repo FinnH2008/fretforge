@@ -20,7 +20,7 @@ WORKDIR /app
 
 # Torch zuerst (großer, selten geänderter Layer), passend zur Hardware
 RUN pip install --index-url ${TORCH_INDEX} torch==${TORCH_VERSION} torchaudio==${TORCH_VERSION} \
- && pip install "demucs==4.0.1"
+ && pip install "demucs==4.1.0"
 
 COPY pyproject.toml README.md ./
 COPY fretforge ./fretforge

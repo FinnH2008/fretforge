@@ -24,9 +24,11 @@ dependencies = [
 # Stem-Trennung (Gitarre isolieren). Torch bitte passend zur Hardware installieren (CPU oder CUDA).
 separation = ["demucs>=4.0.1"]
 dev = ["pytest>=8"]
+app = ["pyinstaller>=6.10"]
 
 [project.scripts]
 fretforge = "fretforge.cli:main"
+fretforge-app = "fretforge.desktop:main"
 
 [tool.setuptools.packages.find]
 include = ["fretforge*"]
