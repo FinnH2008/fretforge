@@ -181,7 +181,8 @@ def _job_json(job: Job) -> dict:
         r = job.result.report
         out["report"] = {"sources": r.sources, "triplet_feel": r.triplet_feel, "notes": r.note_counts,
                          "rating": r.rating, "problems": sum(len(v) for v in r.problems.values()),
-                         "size": len(job.result.sng), "sections": len(job.result.song.sections)}
+                         "size": len(job.result.sng), "sections": len(job.result.song.sections),
+                         "solos": len(r.solos)}
     return out
 
 
@@ -288,6 +289,9 @@ def chart_preview(jid: str, instrument: str = "ghl", difficulty: str = "Expert")
               if n.sustain else 0, "l": ["open" if x == OPEN else x for x in n.lanes]} for n in track.notes]
     sp = [{"t": round(g.tick_to_sec(s.tick), 4), "e": round(g.tick_to_sec(s.tick + s.length), 4)}
           for s in track.star_power]
+    ticks = [n.tick for n in track.notes]
+    solos = [{"t": round(g.tick_to_sec(a), 4), "e": round(g.tick_to_sec(b), 4),
+              "n": sum(1 for x in ticks if a <= x <= b)} for a, b in track.solos]
     beats = []
     end = res.song.end_tick
     for k in range(0, end // 192 + 1):
@@ -296,7 +300,7 @@ def chart_preview(jid: str, instrument: str = "ghl", difficulty: str = "Expert")
     lyrics = [{"t": round(g.tick_to_sec(p.start), 3), "e": round(g.tick_to_sec(p.end), 3),
                "words": [{"t": round(g.tick_to_sec(w.tick), 3), "w": w.text} for w in p.words]}
               for p in res.song.lyrics]
-    return {"notes": notes, "star_power": sp, "beats": beats, "sections": sections, "lyrics": lyrics,
+    return {"notes": notes, "star_power": sp, "solos": solos, "beats": beats, "sections": sections, "lyrics": lyrics,
             "pad": round(g.pad, 4)}
 
 

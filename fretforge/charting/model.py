@@ -45,6 +45,7 @@ class StarPower:
 class Track:
     notes: list[Note] = field(default_factory=list)
     star_power: list[StarPower] = field(default_factory=list)
+    solos: list[tuple[int, int]] = field(default_factory=list)  # (erste Note, letzte Note) je Solo
 
 
 @dataclass

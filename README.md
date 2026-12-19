@@ -18,7 +18,7 @@ Datei ─► ffmpeg ─► Demucs (Gitarre, Bass, Drums, Gesang, Piano, Rest tre
                                  │
       Expert ─► Hard ─► Medium ─► Easy   (feste Spielbarkeitsregeln je Stufe)
                                  │
-      Bünde nach Tonverlauf, Haltenoten, Star Power, Lyrics (LRCLIB), Cover & Infos (MusicBrainz)
+      Bünde nach Tonverlauf, Haltenoten, Star Power, Soli, Lyrics (LRCLIB), Cover & Infos (MusicBrainz)
                                  │
                               .sng
 ```
@@ -57,6 +57,12 @@ Leichtere Stufen sind immer eine Auswahl aus Expert (die wichtigsten Noten zuers
 Sechzehntel, starke Anschläge und Tonwechsel bevorzugt). Feine Rasterpositionen brauchen deutlich stärkere
 Belege, damit aus Hall und Doppelanschlägen keine unmöglichen Sechzehntel werden. Zum Schluss prüft ein Validator
 jede Spur und wirft verbleibende Regelverstöße raus.
+
+**Soli:** Clone Hero zeigt bei markierten Soli einen Trefferzähler und gibt am Ende einen Bonus. FretForge
+markiert ein Solo, wenn das Instrument, dem der Chart folgt (Gitarre, Synth oder Keys), mindestens vier Takte
+ohne Gesang deutlich dichter, höher, abwechslungsreicher oder lauter spielt als sonst im Song. Vor dem ersten
+Gesang gibt es nie ein Solo (Intro-Riff), insgesamt höchstens 30 % der Takte. Ohne Stem-Trennung werden keine
+Soli gesetzt, weil dann unklar ist, wer gerade spielt. Lieber ein Solo zu wenig als ein falsches.
 
 **Bundzuordnung (6-Bund):** Gleicher Ton in einer Phrase gibt immer den gleichen Bund. Bei bis zu drei Tönen
 bleibt die Phrase in einer Reihe (tiefe Lage weiß, hohe schwarz). Bei mehr Tönen läuft sie über die Leiter

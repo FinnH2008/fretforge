@@ -108,3 +108,23 @@ def test_sustained_guitar_without_attacks_uses_drum_rhythm():
     notes = res.song.tracks[(Instrument.GHL, "Expert")].notes
     assert len(notes) > 40
     assert all(n.tick % 96 == 0 for n in notes)  # Beats und Achtel wie das Schlagzeug
+
+
+def test_solo_is_marked():
+    res, info, _ = _run(bpm=120, bars=24, vocals=True, solo=(12, 18))
+    g = res.grid
+    a, b = info["solo"]
+    t0 = info["downbeats"][a] + g.pad
+    t1 = info["downbeats"][b] + g.pad if b < len(info["downbeats"]) else 1e9
+    assert len(res.report.solos) == 1
+    s0, s1 = res.report.solos[0]
+    assert abs(s0 - t0) < 0.6 * 60 / 120 * 4 and abs(s1 - t1) < 60 / 120 * 4 + 0.6  # ± ein Takt
+    track = res.song.tracks[(Instrument.GHL, "Expert")]
+    assert len(track.solos) == 1
+    assert "E solo" in res.chart_text and "E soloend" in res.chart_text
+
+
+def test_no_solo_in_plain_riff(rock):
+    res, _, _ = rock
+    assert res.report.solos == []
+    assert "E solo" not in res.chart_text

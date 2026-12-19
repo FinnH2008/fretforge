@@ -28,6 +28,9 @@ def _track_lines(track: Track, codes: dict[str, int]) -> list[str]:
             rows.append((note.tick, TAP_CODE, f"N {TAP_CODE} 0"))
     for sp in track.star_power:
         rows.append((sp.tick, 100, f"S 2 {max(1, sp.length)}"))
+    for start, end in track.solos:
+        rows.append((start, 200, 'E solo'))
+        rows.append((end, 201, 'E soloend'))
     rows.sort(key=lambda r: (r[0], r[1]))
     return [f"  {t} = {txt}" for t, _, txt in rows]
 

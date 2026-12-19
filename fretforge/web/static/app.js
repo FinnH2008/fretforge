@@ -260,6 +260,7 @@
       `<span class="chip"><b>${a.meter ?? 4}/4</b> Takt</span>`,
       `<span class="chip"><b>${fmt(a.duration)}</b> Länge</span>`,
       r.triplet_feel ? `<span class="chip"><b>Swing</b> Triolen</span>` : "",
+      r.solos ? `<span class="chip solo"><b>${r.solos}</b> ${r.solos === 1 ? "Solo" : "Soli"}</span>` : "",
       srcText ? `<span class="chip">${srcText}</span>` : "",
       a.separated === false ? `<span class="chip">ohne Stem-Trennung</span>` : "",
     ].join("");
@@ -445,6 +446,13 @@
     const marks = $("#tl-marks");
     marks.innerHTML = "";
     if (!state.chart || !audioMain.duration) return;
+    for (const s of state.chart.solos || []) {
+      const b = document.createElement("b");
+      b.style.left = `${(s.t / audioMain.duration) * 100}%`;
+      b.style.width = `${((s.e - s.t) / audioMain.duration) * 100}%`;
+      b.title = "Solo";
+      marks.appendChild(b);
+    }
     for (const s of state.chart.sections) {
       const i = document.createElement("i");
       i.style.left = `${(s.t / audioMain.duration) * 100}%`;
@@ -527,6 +535,10 @@
     return state.chart && state.chart.star_power.some((s) => t >= s.t - 0.001 && t <= s.e + 0.001);
   }
 
+  function soloAt(t) {
+    return state.chart && (state.chart.solos || []).find((s) => t >= s.t - 0.6 && t <= s.e + 0.4);
+  }
+
   function drawHighway(g, t) {
     // Fläche
     const L = laneInfo();
@@ -541,6 +553,15 @@
     // Star-Power-Glühen der Fläche
     if (inSP(t)) {
       ctx.fillStyle = "rgba(34,230,255,.06)";
+      ctx.fill();
+    }
+    // Solo: Fläche glüht warm, pulsiert leicht im Takt
+    if (soloAt(t)) {
+      const pulse = 0.5 + 0.5 * Math.cos(t * Math.PI * 2 * ((state.job && state.job.analysis && state.job.analysis.bpm) || 120) / 60);
+      const sg = ctx.createLinearGradient(0, g.horizonY, 0, g.strikeY);
+      sg.addColorStop(0, "rgba(255,120,40,0)");
+      sg.addColorStop(1, `rgba(255,${90 + 40 * pulse},60,${0.07 + 0.05 * pulse})`);
+      ctx.fillStyle = sg;
       ctx.fill();
     }
 
@@ -777,6 +798,17 @@
     if (hl.dataset.key !== key) {
       hl.dataset.key = key;
       hl.innerHTML = ph ? ph.words.map((w) => `<span class="${w.t <= t ? "sung" : ""}">${esc(w.w.replace(/-$/, ""))}</span>`).join(" ") : "";
+    }
+    const so = soloAt(t);
+    const hsolo = $("#hud-solo");
+    if (so) {
+      const done = state.chart.notes.filter((n) => n.t >= so.t - 0.001 && n.t <= so.e + 0.001 && n.t <= t).length;
+      const txt = done >= so.n && t > so.e ? "SOLO · 100 %" : `SOLO · ${done} / ${so.n}`;
+      if (hsolo.textContent !== txt) hsolo.textContent = txt;
+      hsolo.hidden = false;
+      hsolo.classList.toggle("perfect", t > so.e);
+    } else if (!hsolo.hidden) {
+      hsolo.hidden = true;
     }
     const len = audioMain.duration || 0;
     if (len) $("#tl-fill").style.width = `${(t / len) * 100}%`;

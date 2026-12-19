@@ -406,3 +406,12 @@ body.playing .play { opacity: 0; pointer-events: none; transform: translate(-50%
   .status-pill .label { display: none; }
   .status-pill { padding: 9px; }
 }
+
+/* Soli */
+.hud-solo { display: inline-block; margin-top: 10px; padding: 6px 14px; border-radius: 999px; font: 800 13px var(--display);
+  letter-spacing: .25em; color: #1a0d05; background: linear-gradient(90deg, #ffb13b, #ff5a3c); box-shadow: 0 0 24px rgba(255, 120, 50, .55);
+  animation: soloIn .35s cubic-bezier(.2, 1.6, .4, 1); }
+.hud-solo.perfect { background: linear-gradient(90deg, #fff2a8, #ffb13b); box-shadow: 0 0 34px rgba(255, 210, 90, .8); }
+@keyframes soloIn { from { transform: scale(.4) translateY(-8px); opacity: 0; } to { transform: none; opacity: 1; } }
+.tl-marks b { position: absolute; top: 0; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #ffb13b, #ff5a3c); opacity: .55; }
+.chip.solo { border-color: rgba(255, 150, 60, .5); color: #ffc27a; }

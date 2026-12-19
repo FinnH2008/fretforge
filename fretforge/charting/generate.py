@@ -13,6 +13,7 @@ from .events import AUTO, Candidate, build_candidates, expert_filter, plan_sourc
 from .finish import apply_star_power, difficulty_rating, make_notes, star_power_ranges, validate
 from .grid import ChartGrid
 from .model import Instrument, Song, Track
+from .solos import find_solos
 from .rules import CHORD_SHARE, ORDER, RULES
 
 
@@ -24,6 +25,7 @@ class ChartReport:
     note_counts: dict[str, int] = field(default_factory=dict)
     problems: dict[str, list[str]] = field(default_factory=dict)
     rating: dict[str, int] = field(default_factory=dict)
+    solos: list[tuple[float, float]] = field(default_factory=list)  # Sekunden im Chart-Audio
 
 
 def _repair(notes, rules, grid, instrument):
@@ -56,6 +58,14 @@ def _chord_budget(cands: list[Candidate], share: float) -> list[Candidate]:
     return [c if i in keep else (replace(c, chord=0.0) if c.chord else c) for i, c in enumerate(cands)]
 
 
+def apply_solos(track: Track, solos: list[tuple[int, int]]) -> None:
+    """Solo-Marker je Spur: von der ersten bis zur letzten Note dieser Stufe im Solo-Bereich."""
+    for start, end in solos:
+        inside = [n.tick for n in track.notes if start <= n.tick < end]
+        if len(inside) >= 2:
+            track.solos.append((inside[0], inside[-1]))
+
+
 def generate_song(features: dict[str, SourceFeatures], mix_rms: np.ndarray, grid: ChartGrid, *,
                   mode: str = AUTO, genre: str | None = None, separated: bool = True, duration: float,
                   instruments: tuple[Instrument, ...] = (Instrument.GHL, Instrument.FIVE)) -> tuple[Song, ChartReport]:
@@ -76,6 +86,8 @@ def generate_song(features: dict[str, SourceFeatures], mix_rms: np.ndarray, grid
     report = ChartReport(triplet_feel=triplet, sources={k: v / total for k, v in src_count.items()},
                          stems_used={k: v / total for k, v in stem_count.items()})
     sp = star_power_ranges(expert, grid.bar_ticks, grid)
+    solos = find_solos(expert, plans, features, mix_rms, grid, end_tick, separated)
+    report.solos = [(grid.tick_to_sec(a), grid.tick_to_sec(b)) for a, b in solos]
 
     for inst in instruments:
         if inst == Instrument.GHL:
@@ -92,6 +104,7 @@ def generate_song(features: dict[str, SourceFeatures], mix_rms: np.ndarray, grid
             notes = _repair(notes, rules, grid, inst.value)
             track = Track(notes=notes)
             apply_star_power(track, sp)
+            apply_solos(track, solos)
             song.tracks[(inst, name)] = track
             key = f"{inst.value}/{name}"
             report.note_counts[key] = len(notes)
