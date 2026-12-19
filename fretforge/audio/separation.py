@@ -6,7 +6,9 @@ Demucs ist optional. Fehlt es, wird mit einer einfachen Harmonisch/Perkussiv-Tre
 
 from __future__ import annotations
 
+import functools
 import logging
+import os
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -45,11 +47,29 @@ def demucs_available() -> bool:
 def _device() -> str:
     import torch
 
+    if os.environ.get("FRETFORGE_DEVICE", "").lower() == "cpu":  # Grafikkarte bewusst nicht nutzen
+        return "cpu"
     if torch.cuda.is_available():
         return "cuda"
     if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
         return "mps"
     return "cpu"
+
+
+@functools.lru_cache(maxsize=1)
+def device_info() -> dict:
+    """Womit getrennt wird – für die Anzeige in der Oberfläche."""
+    if not demucs_available():
+        return {"device": "none", "name": ""}
+    import torch
+
+    dev = _device()
+    if dev == "cuda":
+        return {"device": "cuda", "name": torch.cuda.get_device_name(0)}
+    if dev == "mps":
+        return {"device": "mps", "name": "Apple GPU"}
+    return {"device": "cpu", "name": "Prozessor",
+            "cuda_build": torch.version.cuda is not None}  # GPU-Version installiert, aber keine Karte gefunden
 
 
 def separate_demucs(mix: np.ndarray, progress=None) -> dict[str, np.ndarray]:
@@ -66,9 +86,22 @@ def separate_demucs(mix: np.ndarray, progress=None) -> dict[str, np.ndarray]:
     mean, std = ref.mean(), ref.std() + 1e-8
     wav = (wav - mean) / std
     device = _device()
-    with torch.no_grad():
-        out = apply_model(model, wav[None], device=device, shifts=1, split=True, overlap=0.25,
-                          progress=False, num_workers=0)[0]
+
+    def run(dev):
+        with torch.no_grad():
+            return apply_model(model, wav[None], device=dev, shifts=1, split=True, overlap=0.25,
+                               progress=False, num_workers=0)[0]
+
+    try:
+        out = run(device)
+    except RuntimeError as e:  # z. B. zu wenig Grafikspeicher: dann eben auf dem Prozessor
+        if device == "cpu":
+            raise
+        log.warning("Trennung auf %s fehlgeschlagen (%s), weiter auf dem Prozessor", device, e)
+        if device == "cuda":
+            torch.cuda.empty_cache()
+        model.cpu()
+        out = run("cpu")
     out = out * std + mean
     return {name: out[i].cpu().numpy().astype(np.float32) for i, name in enumerate(model.sources)}
 

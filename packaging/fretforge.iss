@@ -5,6 +5,9 @@
 #if AppVersion == ""
   #define AppVersion "0.0.0"
 #endif
+#ifndef OutName
+  #define OutName "FretForge-Setup"
+#endif
 
 [Setup]
 AppId={{6B3F2C1E-8D4A-4F7B-9E2C-F12E0A5D7C31}
@@ -16,10 +19,17 @@ DefaultGroupName=FretForge
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 OutputDir=..\dist
-OutputBaseFilename=FretForge-Setup
+OutputBaseFilename={#OutName}
 SetupIconFile=fretforge.ico
 UninstallDisplayIcon={app}\FretForge.exe
+#ifdef Spanning
+; GPU-Version: zu groß für eine Datei – Installer + .bin-Dateien (alle in denselben Ordner laden)
+DiskSpanning=yes
+DiskSliceSize=1900000000
+Compression=lzma2/max
+#else
 Compression=lzma2/fast
+#endif
 SolidCompression=no
 ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64

@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from ..audio import io as aio
-from ..audio.separation import demucs_available
+from ..audio.separation import demucs_available, device_info
 from ..charting.events import MODES
 from ..charting.model import OPEN, Instrument
 from ..meta.identify import Guess, MusicBrainz, guess_from_tags_and_name
@@ -190,7 +190,8 @@ def _job_json(job: Job) -> dict:
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "demucs": demucs_available(), "offline": OFFLINE, "modes": list(MODES)}
+    return {"ok": True, "demucs": demucs_available(), "offline": OFFLINE, "modes": list(MODES),
+            "device": device_info()}
 
 
 @app.post("/api/jobs")

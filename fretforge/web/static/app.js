@@ -53,10 +53,15 @@
   api("/api/health").then((h) => {
     const pill = $("#engine");
     pill.classList.add(h.demucs ? "ok" : "warn");
-    $(".label", pill).textContent = h.demucs ? "Gitarren-Trennung aktiv" : "Schnellmodus (ohne Stem-Trennung)";
-    pill.title = h.demucs
-      ? "Demucs trennt Gitarre, Bass, Schlagzeug & Gesang – für die genauesten Charts."
-      : "Demucs ist nicht installiert: Charts werden aus dem Gesamtmix erzeugt (ungenauer).";
+    const dev = h.device || {};
+    const gpu = dev.device === "cuda" || dev.device === "mps";
+    $(".label", pill).textContent = !h.demucs ? "Schnellmodus (ohne Stem-Trennung)"
+      : gpu ? "Gitarren-Trennung · Grafikkarte" : "Gitarren-Trennung · Prozessor";
+    pill.title = !h.demucs
+      ? "Demucs ist nicht installiert: Charts werden aus dem Gesamtmix erzeugt (ungenauer)."
+      : gpu ? `Demucs trennt Gitarre, Bass, Schlagzeug & Gesang auf ${dev.name} – schnell.`
+      : dev.cuda_build ? "Keine NVIDIA-Grafikkarte gefunden – Trennung läuft auf dem Prozessor (1–3 Min. pro Song)."
+      : "Demucs trennt Gitarre, Bass, Schlagzeug & Gesang auf dem Prozessor (1–3 Min. pro Song).";
   }).catch(() => { $("#engine .label").textContent = "Server nicht erreichbar"; });
 
   // ------------------------------------------------------------------ Idle-Highway (Startseite)
