@@ -1,0 +1,85 @@
+"""Erzeugt aus den Audio-Merkmalen komplette Charts für alle Schwierigkeitsgrade."""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from ..audio.features import SourceFeatures
+from . import lanes as L
+from .events import AUTO, Candidate, build_candidates, expert_filter, plan_sources, select
+from .finish import apply_star_power, difficulty_rating, make_notes, star_power_ranges, validate
+from .grid import ChartGrid
+from .model import Instrument, Song, Track
+from .rules import ORDER, RULES
+
+
+@dataclass
+class ChartReport:
+    triplet_feel: bool
+    sources: dict[str, float]  # Anteil der Songzeit je Quelle
+    note_counts: dict[str, int] = field(default_factory=dict)
+    problems: dict[str, list[str]] = field(default_factory=dict)
+    rating: dict[str, int] = field(default_factory=dict)
+
+
+def _repair(notes, rules, grid, instrument):
+    """Letzte Sicherung: verstößt eine Note gegen die Regeln, fliegt sie raus."""
+    for _ in range(3):
+        problems = validate(notes, rules, grid, instrument)
+        if not problems:
+            return notes
+        bad_ticks = {int(p.split(":")[0].split()[1]) for p in problems if p.startswith("Tick")}
+        keep = []
+        for n in notes:
+            if n.tick in bad_ticks and "überlappt" not in " ".join(p for p in problems if p.startswith(f"Tick {n.tick}:")):
+                continue
+            keep.append(n)
+        for i, n in enumerate(keep[:-1]):
+            if n.sustain and n.tick + n.sustain >= keep[i + 1].tick:
+                n.sustain = 0
+        notes = keep
+    return notes
+
+
+def generate_song(features: dict[str, SourceFeatures], mix_rms: np.ndarray, grid: ChartGrid, *,
+                  mode: str = AUTO, genre: str | None = None, separated: bool = True, duration: float,
+                  instruments: tuple[Instrument, ...] = (Instrument.GHL, Instrument.FIVE)) -> tuple[Song, ChartReport]:
+    end_tick = int(grid.sec_to_tick(duration + grid.pad))
+    plans = plan_sources(features, mix_rms, grid, mode, genre, separated, end_tick)
+    cands, triplet = build_candidates(features, plans, grid, separated)
+
+    expert: list[Candidate] = select(expert_filter(cands), RULES["Expert"])
+    per_diff: dict[str, list[Candidate]] = {"Expert": expert}
+    for name in ORDER[1:]:
+        per_diff[name] = select(expert, RULES[name])
+
+    song = Song(tempo=grid.tempo, end_tick=end_tick)
+    src_count = Counter(p.source.split(":")[0] for p in plans)
+    total = sum(src_count.values()) or 1
+    report = ChartReport(triplet_feel=triplet, sources={k: v / total for k, v in src_count.items()})
+    sp = star_power_ranges(expert, grid.bar_ticks, grid)
+
+    for inst in instruments:
+        if inst == Instrument.GHL:
+            exp_lanes = L.ghl_expert(expert, grid.bar_ticks)
+        else:
+            exp_lanes = L.five_expert(expert, grid.bar_ticks)
+        lane_by_tick = {c.tick: ln for c, ln in zip(expert, exp_lanes)}
+        for name in ORDER:
+            rules = RULES[name]
+            cands_d = per_diff[name]
+            adapt = L.ghl_adapt if inst == Instrument.GHL else L.five_adapt
+            lanes = adapt(cands_d, lane_by_tick, rules)
+            notes = make_notes(cands_d, lanes, rules, grid)
+            notes = _repair(notes, rules, grid, inst.value)
+            track = Track(notes=notes)
+            apply_star_power(track, sp)
+            song.tracks[(inst, name)] = track
+            key = f"{inst.value}/{name}"
+            report.note_counts[key] = len(notes)
+            report.problems[key] = validate(notes, rules, grid, inst.value)
+        report.rating[inst.value] = difficulty_rating(song.tracks[(inst, "Expert")].notes, grid)
+    return song, report
