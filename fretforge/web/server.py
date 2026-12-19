@@ -1,0 +1,377 @@
+"""Webserver: Datei hochladen, Fortschritt verfolgen, Vorschau ansehen, .sng herunterladen."""
+
+from __future__ import annotations
+
+import logging
+import os
+import re
+import shutil
+import tempfile
+import threading
+import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from ..audio import io as aio
+from ..audio.separation import demucs_available
+from ..charting.events import MODES
+from ..charting.model import OPEN, Instrument
+from ..meta.identify import Guess, MusicBrainz, guess_from_tags_and_name
+from ..meta.lyrics import fetch_lyrics
+from ..pipeline import Analysis, BuildOptions, BuildResult, SongMeta, analyze_file, build_package
+
+log = logging.getLogger("fretforge")
+STATIC = Path(__file__).parent / "static"
+WORK = Path(os.environ.get("FRETFORGE_WORKDIR", tempfile.gettempdir())) / "fretforge-jobs"
+MAX_UPLOAD_MB = int(os.environ.get("FRETFORGE_MAX_UPLOAD_MB", "1024"))
+JOB_TTL = 6 * 3600
+OFFLINE = os.environ.get("FRETFORGE_OFFLINE", "") == "1"
+
+
+@dataclass
+class Job:
+    id: str
+    filename: str
+    dir: Path
+    stage: str = "queued"  # queued, analyzing, metadata, building, done, error
+    progress: float = 0.0
+    message: str = "Wartet …"
+    error: str = ""
+    created: float = field(default_factory=time.time)
+    analysis: Analysis | None = None
+    meta: SongMeta = field(default_factory=SongMeta)
+    guess: Guess | None = None
+    options: BuildOptions = field(default_factory=BuildOptions)
+    result: BuildResult | None = None
+    preview_audio: Path | None = None
+    lock: threading.Lock = field(default_factory=threading.Lock)
+
+
+JOBS: dict[str, Job] = {}
+ANALYZER = ThreadPoolExecutor(max_workers=1)  # Stem-Trennung ist schwer: eins nach dem anderen
+BUILDER = ThreadPoolExecutor(max_workers=2)
+
+app = FastAPI(title="FretForge")
+
+
+def _cleanup():
+    now = time.time()
+    for jid, job in list(JOBS.items()):
+        if now - job.created > JOB_TTL:
+            shutil.rmtree(job.dir, ignore_errors=True)
+            JOBS.pop(jid, None)
+
+
+def _set(job: Job, stage: str | None = None, progress: float | None = None, message: str | None = None):
+    if stage:
+        job.stage = stage
+    if progress is not None:
+        job.progress = max(0.0, min(1.0, progress))
+    if message:
+        job.message = message
+
+
+def _lookup_meta(job: Job):
+    media = job.analysis.media if job.analysis else None
+    guess = guess_from_tags_and_name(media.tags if media else {}, job.filename)
+    job.meta.title, job.meta.artist, job.meta.album = guess.title, guess.artist, guess.album
+    job.meta.year, job.meta.genre = guess.year, guess.genre
+    if OFFLINE:
+        job.guess = guess
+        return
+    try:
+        mb = MusicBrainz()
+        _set(job, message="Song wird in MusicBrainz gesucht …")
+        found = mb.search(guess, duration=job.analysis.duration if job.analysis else None)
+        job.guess = found
+        job.meta.title, job.meta.artist = found.title or guess.title, found.artist or guess.artist
+        job.meta.album, job.meta.year = found.album or guess.album, found.year or guess.year
+        job.meta.genre = found.genre or guess.genre
+        if found.release_id or found.release_group_id:
+            _set(job, message="Cover wird geladen …")
+            raw = mb.cover(found.release_id, found.release_group_id)
+            if raw:
+                out = job.dir / "cover.jpg"
+                if aio.normalize_image(raw, out):
+                    job.meta.cover_jpg = out.read_bytes()
+    except Exception as exc:  # Netzwerkfehler dürfen den Song nicht verhindern
+        log.warning("Metadatensuche fehlgeschlagen: %s", exc)
+    _fetch_lyrics(job)
+
+
+def _fetch_lyrics(job: Job):
+    if OFFLINE:
+        return
+    try:
+        _set(job, message="Songtext wird gesucht …")
+        job.meta.lyrics = fetch_lyrics(job.meta.artist, job.meta.title, job.meta.album,
+                                       job.analysis.duration if job.analysis else None)
+    except Exception as exc:
+        log.warning("Lyrics-Suche fehlgeschlagen: %s", exc)
+
+
+def _build(job: Job):
+    with job.lock:
+        _set(job, "building", 0.0, "Chart wird gebaut …")
+        job.result = build_package(job.analysis, job.meta, job.options,
+                                   progress=lambda m, f: _set(job, progress=f, message=m))
+        # Vorschau-Audio = Mix (mit Vorlauf), damit Noten und Ton synchron laufen
+        from ..formats.sng import SngPackage
+
+        pkg = SngPackage.from_bytes(job.result.sng)
+        job.preview_audio = job.dir / "preview.opus"
+        job.preview_audio.write_bytes(pkg.files["song.opus"])
+        (job.dir / "preview_guitar.opus").unlink(missing_ok=True)
+        if "guitar.opus" in pkg.files:
+            (job.dir / "preview_guitar.opus").write_bytes(pkg.files["guitar.opus"])
+        _set(job, "done", 1.0, "Fertig – ab auf die Bühne!")
+
+
+def _process(job: Job, path: Path):
+    try:
+        _set(job, "analyzing", 0.0, "Datei wird gelesen …")
+        job.analysis = analyze_file(path, progress=lambda m, f: _set(job, progress=f, message=m))
+        _set(job, "metadata", 0.0, "Infos zum Song werden gesucht …")
+        _lookup_meta(job)
+        _build(job)
+    except Exception as exc:
+        log.exception("Job %s fehlgeschlagen", job.id)
+        _set(job, "error", message="Fehler")
+        job.error = str(exc) or exc.__class__.__name__
+
+
+def _safe_name(s: str) -> str:
+    s = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", s).strip(" .")
+    return s or "song"
+
+
+def _job(jid: str) -> Job:
+    job = JOBS.get(jid)
+    if not job:
+        raise HTTPException(404, "Unbekannter Auftrag")
+    return job
+
+
+def _job_json(job: Job) -> dict:
+    out = {
+        "id": job.id, "filename": job.filename, "stage": job.stage, "progress": round(job.progress, 3),
+        "message": job.message, "error": job.error,
+        "meta": {"title": job.meta.title, "artist": job.meta.artist, "album": job.meta.album, "year": job.meta.year,
+                 "genre": job.meta.genre, "cover": bool(job.meta.cover_jpg),
+                 "lyrics": ("synced" if job.meta.lyrics and job.meta.lyrics.synced else
+                            "plain" if job.meta.lyrics and job.meta.lyrics.plain else "none")},
+        "options": {"mode": job.options.mode, "instruments": [i.value for i in job.options.instruments],
+                    "split_guitar_audio": job.options.split_guitar_audio, "include_video": job.options.include_video},
+        "alternatives": job.guess.alternatives if job.guess else [],
+        "guitar_audio": (job.dir / "preview_guitar.opus").exists() and job.stage == "done",
+    }
+    if job.analysis:
+        a = job.analysis
+        out["analysis"] = {"duration": round(a.duration, 2), "bpm": round(a.beats.bpm, 1), "meter": a.beats.meter,
+                           "separated": a.stems.separated, "beat_confidence": round(a.beats.confidence, 2),
+                           "video": bool(a.media and a.media.has_video)}
+    if job.result:
+        r = job.result.report
+        out["report"] = {"sources": r.sources, "triplet_feel": r.triplet_feel, "notes": r.note_counts,
+                         "rating": r.rating, "problems": sum(len(v) for v in r.problems.values()),
+                         "size": len(job.result.sng), "sections": len(job.result.song.sections)}
+    return out
+
+
+# ---------------------------------------------------------------- API
+
+@app.get("/api/health")
+def health():
+    return {"ok": True, "demucs": demucs_available(), "offline": OFFLINE, "modes": list(MODES)}
+
+
+@app.post("/api/jobs")
+async def create_job(file: UploadFile = File(...), mode: str = Form("auto")):
+    if mode not in MODES:
+        raise HTTPException(400, "Unbekannter Modus")
+    _cleanup()
+    jid = uuid.uuid4().hex[:12]
+    jdir = WORK / jid
+    jdir.mkdir(parents=True, exist_ok=True)
+    name = Path(file.filename or "song").name
+    dest = jdir / ("input" + Path(name).suffix.lower()[:8])
+    size = 0
+    with dest.open("wb") as fh:
+        while chunk := await file.read(1 << 20):
+            size += len(chunk)
+            if size > MAX_UPLOAD_MB * (1 << 20):
+                shutil.rmtree(jdir, ignore_errors=True)
+                raise HTTPException(413, f"Datei größer als {MAX_UPLOAD_MB} MB")
+            fh.write(chunk)
+    job = Job(id=jid, filename=name, dir=jdir)
+    job.options.mode = mode
+    JOBS[jid] = job
+    ANALYZER.submit(_process, job, dest)
+    return _job_json(job)
+
+
+@app.get("/api/jobs/{jid}")
+def get_job(jid: str):
+    return _job_json(_job(jid))
+
+
+class RebuildRequest(BaseModel):
+    title: str | None = None
+    artist: str | None = None
+    album: str | None = None
+    year: str | None = None
+    genre: str | None = None
+    mode: str | None = None
+    instruments: list[str] | None = None
+    split_guitar_audio: bool | None = None
+    include_video: bool | None = None
+    refetch_lyrics: bool = False
+
+
+@app.post("/api/jobs/{jid}/rebuild")
+def rebuild(jid: str, req: RebuildRequest):
+    job = _job(jid)
+    if job.analysis is None or job.stage in ("analyzing", "queued"):
+        raise HTTPException(409, "Analyse läuft noch")
+    for f in ("title", "artist", "album", "year", "genre"):
+        v = getattr(req, f)
+        if v is not None:
+            setattr(job.meta, f, v.strip())
+    if req.mode is not None:
+        if req.mode not in MODES:
+            raise HTTPException(400, "Unbekannter Modus")
+        job.options.mode = req.mode
+    if req.instruments is not None:
+        inst = tuple(Instrument(i) for i in req.instruments if i in ("ghl", "five"))
+        if not inst:
+            raise HTTPException(400, "Mindestens ein Instrument wählen")
+        job.options.instruments = inst
+    if req.split_guitar_audio is not None:
+        job.options.split_guitar_audio = req.split_guitar_audio
+    if req.include_video is not None:
+        job.options.include_video = req.include_video
+
+    def run():
+        try:
+            if req.refetch_lyrics:
+                _fetch_lyrics(job)
+            _build(job)
+        except Exception as exc:
+            log.exception("Rebuild fehlgeschlagen")
+            _set(job, "error", message="Fehler")
+            job.error = str(exc)
+
+    _set(job, "building", 0.0, "Chart wird neu gebaut …")
+    BUILDER.submit(run)
+    return _job_json(job)
+
+
+@app.get("/api/jobs/{jid}/chart")
+def chart_preview(jid: str, instrument: str = "ghl", difficulty: str = "Expert"):
+    job = _job(jid)
+    if not job.result:
+        raise HTTPException(409, "Noch kein Chart")
+    res = job.result
+    inst = Instrument(instrument)
+    track = res.song.tracks.get((inst, difficulty))
+    if track is None:
+        raise HTTPException(404, "Spur nicht vorhanden")
+    g = res.grid
+    notes = [{"t": round(g.tick_to_sec(n.tick), 4), "d": round(g.tick_to_sec(n.tick + n.sustain) - g.tick_to_sec(n.tick), 4)
+              if n.sustain else 0, "l": ["open" if x == OPEN else x for x in n.lanes]} for n in track.notes]
+    sp = [{"t": round(g.tick_to_sec(s.tick), 4), "e": round(g.tick_to_sec(s.tick + s.length), 4)}
+          for s in track.star_power]
+    beats = []
+    end = res.song.end_tick
+    for k in range(0, end // 192 + 1):
+        beats.append({"t": round(g.tick_to_sec(k * 192), 4), "bar": k % g.meter == 0})
+    sections = [{"t": round(g.tick_to_sec(t), 3), "name": n} for t, n in res.song.sections]
+    lyrics = [{"t": round(g.tick_to_sec(p.start), 3), "e": round(g.tick_to_sec(p.end), 3),
+               "words": [{"t": round(g.tick_to_sec(w.tick), 3), "w": w.text} for w in p.words]}
+              for p in res.song.lyrics]
+    return {"notes": notes, "star_power": sp, "beats": beats, "sections": sections, "lyrics": lyrics,
+            "pad": round(g.pad, 4)}
+
+
+@app.get("/api/jobs/{jid}/audio")
+def audio(jid: str, stem: str = "song"):
+    job = _job(jid)
+    path = job.dir / ("preview_guitar.opus" if stem == "guitar" else "preview.opus")
+    if not path.exists():
+        raise HTTPException(404, "Noch kein Audio")
+    return FileResponse(path, media_type="audio/ogg")
+
+
+@app.get("/api/jobs/{jid}/cover")
+def cover(jid: str):
+    job = _job(jid)
+    if not job.meta.cover_jpg:
+        raise HTTPException(404, "Kein Cover")
+    return Response(job.meta.cover_jpg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/jobs/{jid}/cover")
+async def upload_cover(jid: str, file: UploadFile = File(...)):
+    job = _job(jid)
+    raw = await file.read()
+    out = job.dir / "cover.jpg"
+    if not aio.normalize_image(raw, out):
+        raise HTTPException(400, "Bild konnte nicht gelesen werden")
+    job.meta.cover_jpg = out.read_bytes()
+    return {"ok": True}
+
+
+@app.get("/api/jobs/{jid}/download")
+def download(jid: str):
+    job = _job(jid)
+    if not job.result or job.stage != "done":
+        raise HTTPException(409, "Noch nicht fertig")
+    name = _safe_name(f"{job.meta.artist} - {job.meta.title}") + ".sng"
+    return Response(job.result.sng, media_type="application/octet-stream",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{_quote(name)}"})
+
+
+def _quote(s: str) -> str:
+    from urllib.parse import quote
+
+    return quote(s)
+
+
+@app.delete("/api/jobs/{jid}")
+def delete_job(jid: str):
+    job = JOBS.pop(jid, None)
+    if job:
+        shutil.rmtree(job.dir, ignore_errors=True)
+    return {"ok": True}
+
+
+@app.exception_handler(aio.MediaError)
+def media_error(_req, exc):
+    return JSONResponse({"detail": str(exc)}, status_code=400)
+
+
+app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")
+
+
+def main():
+    import argparse
+
+    import uvicorn
+
+    ap = argparse.ArgumentParser(description="FretForge Webserver")
+    ap.add_argument("--host", default=os.environ.get("HOST", "0.0.0.0"))
+    ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8000")))
+    args = ap.parse_args()
+    logging.basicConfig(level=logging.INFO)
+    uvicorn.run(app, host=args.host, port=args.port)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,25 @@
+services:
+  fretforge:
+    build: .
+    image: fretforge
+    container_name: fretforge
+    ports:
+      - "${PORT:-8000}:8000"
+    environment:
+      # Optional: Kontakt für den MusicBrainz-User-Agent (E-Mail oder URL)
+      - FRETFORGE_CONTACT=${FRETFORGE_CONTACT:-}
+      - FRETFORGE_MAX_UPLOAD_MB=${FRETFORGE_MAX_UPLOAD_MB:-1024}
+    volumes:
+      - fretforge-data:/data
+    restart: unless-stopped
+    # NVIDIA-GPU nutzen (Image mit CUDA-Torch bauen, siehe Dockerfile):
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+
+volumes:
+  fretforge-data:

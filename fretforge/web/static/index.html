@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FretForge – Song rein. Chart raus.</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 20'%3E%3Crect x='1' y='1' width='8' height='8' rx='2' fill='%23111' stroke='%23fff'/%3E%3Crect x='11' y='1' width='8' height='8' rx='2' fill='%23111' stroke='%23fff'/%3E%3Crect x='21' y='1' width='8' height='8' rx='2' fill='%23111' stroke='%23fff'/%3E%3Crect x='1' y='11' width='8' height='8' rx='2' fill='%23fff'/%3E%3Crect x='11' y='11' width='8' height='8' rx='2' fill='%23fff'/%3E%3Crect x='21' y='11' width='8' height='8' rx='2' fill='%23ff2bd6'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body data-screen="drop">
+  <!-- Bühnenhintergrund -->
+  <div class="stage" aria-hidden="true">
+    <div class="spot spot-a"></div>
+    <div class="spot spot-b"></div>
+    <div class="spot spot-c"></div>
+    <div class="haze"></div>
+    <div class="floor"></div>
+  </div>
+
+  <header class="topbar">
+    <a class="brand" href="#" id="home" aria-label="FretForge – neuer Song">
+      <span class="logo" aria-hidden="true">
+        <i class="k b"></i><i class="k b"></i><i class="k b"></i>
+        <i class="k w"></i><i class="k w"></i><i class="k w hot"></i>
+      </span>
+      <span class="wordmark">Fret<b>Forge</b></span>
+    </a>
+    <div class="status-pill" id="engine" title="Stem-Trennung">
+      <span class="dot"></span><span class="label">verbinde …</span>
+    </div>
+  </header>
+
+  <main>
+    <!-- 1 · Song ablegen -->
+    <section class="screen screen-drop" id="screen-drop" aria-labelledby="drop-title">
+      <div class="hero">
+        <h1 id="drop-title"><span>Song rein.</span> <em>Chart raus.</em></h1>
+        <p class="sub">Zieh irgendeinen Song auf die Bühne – MP3, MP4, WAV, FLAC, OGG, M4A … FretForge hört zu, findet den Takt
+          und baut dir eine fertige <b>.sng</b> für Clone Hero. Mit Cover, Songtext und allem drum und dran.</p>
+      </div>
+
+      <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Datei auswählen oder hierher ziehen">
+        <div class="highway" aria-hidden="true">
+          <div class="hw-surface">
+            <div class="hw-lanes"><i></i><i></i><i></i></div>
+            <div class="hw-frets"></div>
+            <div class="hw-gems" id="drop-gems"></div>
+          </div>
+        </div>
+        <div class="strikebar" aria-hidden="true">
+          <div class="btn-col"><i class="k b"></i><i class="k w"></i></div>
+          <div class="btn-col"><i class="k b"></i><i class="k w"></i></div>
+          <div class="btn-col"><i class="k b"></i><i class="k w"></i></div>
+        </div>
+        <div class="drop-copy">
+          <div class="drop-title">Song auf die Bühne ziehen</div>
+          <div class="drop-hint">oder <u>Datei auswählen</u> · Leertaste</div>
+        </div>
+        <input type="file" id="file" accept="audio/*,video/*,.flac,.mkv,.opus,.wav,.m4a,.webm" hidden>
+      </div>
+
+      <fieldset class="mode-picker" id="mode-picker">
+        <legend>Spielstil</legend>
+        <label class="mode">
+          <input type="radio" name="mode" value="auto" checked>
+          <span class="mode-card">
+            <span class="mode-ico" aria-hidden="true">✦</span>
+            <b>Automatisch</b>
+            <small>Gitarre, wo sie spielt – sonst Lead oder Groove</small>
+          </span>
+        </label>
+        <label class="mode">
+          <input type="radio" name="mode" value="guitar">
+          <span class="mode-card">
+            <span class="mode-ico" aria-hidden="true">⚡</span>
+            <b>Gitarre</b>
+            <small>Riffs &amp; Soli, so nah am Original wie möglich</small>
+          </span>
+        </label>
+        <label class="mode">
+          <input type="radio" name="mode" value="groove">
+          <span class="mode-card">
+            <span class="mode-ico" aria-hidden="true">◉</span>
+            <b>Groove</b>
+            <small>Im Takt mitspielen – perfekt für Pop &amp; Elektro</small>
+          </span>
+        </label>
+      </fieldset>
+    </section>
+
+    <!-- 2 · Verarbeitung -->
+    <section class="screen screen-work" id="screen-work" aria-live="polite">
+      <div class="work-wrap">
+        <div class="now-playing">
+          <div class="np-label">Soundcheck</div>
+          <div class="np-file" id="work-file">song.mp3</div>
+        </div>
+        <ol class="setlist" id="setlist">
+          <li data-step="read"><span class="n">01</span>Datei lesen</li>
+          <li data-step="split"><span class="n">02</span>Instrumente trennen</li>
+          <li data-step="beat"><span class="n">03</span>Takt &amp; Tempo finden</li>
+          <li data-step="notes"><span class="n">04</span>Noten hören</li>
+          <li data-step="meta"><span class="n">05</span>Songinfos, Cover &amp; Text suchen</li>
+          <li data-step="build"><span class="n">06</span>Chart bauen &amp; verpacken</li>
+        </ol>
+        <div class="meter" aria-hidden="true">
+          <div class="meter-fill" id="work-fill"></div>
+          <div class="meter-glow" id="work-glow"></div>
+        </div>
+        <div class="work-msg" id="work-msg">Wartet …</div>
+        <div class="equalizer" aria-hidden="true">
+          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3 · Ergebnis -->
+    <section class="screen screen-done" id="screen-done">
+      <aside class="pass">
+        <div class="sleeve">
+          <div class="vinyl" id="vinyl"><div class="label-art" id="vinyl-label"></div></div>
+          <div class="cover" id="cover">
+            <img id="cover-img" alt="Albumcover">
+            <div class="cover-empty" id="cover-empty">Kein Cover<br><small>Bild hierher ziehen</small></div>
+          </div>
+        </div>
+        <div class="pass-card">
+          <div class="pass-head"><span>Backstage-Pass</span><span class="lyr" id="lyrics-chip">♪ Text</span></div>
+          <label class="field"><span>Titel</span><input id="m-title" autocomplete="off"></label>
+          <label class="field"><span>Interpret</span><input id="m-artist" autocomplete="off"></label>
+          <div class="row2">
+            <label class="field"><span>Album</span><input id="m-album" autocomplete="off"></label>
+            <label class="field yr"><span>Jahr</span><input id="m-year" autocomplete="off" inputmode="numeric"></label>
+          </div>
+          <label class="field"><span>Genre</span><input id="m-genre" autocomplete="off"></label>
+          <div class="chips" id="facts"></div>
+          <div class="alts" id="alts" hidden>
+            <div class="alts-head">Andere Treffer</div>
+            <div id="alts-list"></div>
+          </div>
+        </div>
+      </aside>
+
+      <div class="preview">
+        <div class="preview-bar">
+          <div class="seg" id="inst-seg" role="tablist" aria-label="Instrument">
+            <button data-inst="ghl" class="on" role="tab">6 Bünde</button>
+            <button data-inst="five" role="tab">5 Bünde</button>
+          </div>
+          <div class="seg diff" id="diff-seg" role="tablist" aria-label="Schwierigkeit">
+            <button data-diff="Easy" role="tab">Easy</button>
+            <button data-diff="Medium" role="tab">Medium</button>
+            <button data-diff="Hard" role="tab">Hard</button>
+            <button data-diff="Expert" class="on" role="tab">Expert</button>
+          </div>
+        </div>
+        <div class="canvas-wrap" id="canvas-wrap">
+          <canvas id="hw"></canvas>
+          <button class="play" id="play" aria-label="Abspielen"><span class="tri"></span></button>
+          <div class="hud">
+            <div class="hud-section" id="hud-section"></div>
+            <div class="hud-lyrics" id="hud-lyrics"></div>
+          </div>
+        </div>
+        <div class="timeline" id="timeline">
+          <div class="tl-track"><div class="tl-fill" id="tl-fill"></div><div class="tl-marks" id="tl-marks"></div></div>
+          <div class="tl-time"><span id="tl-now">0:00</span><span id="tl-len">0:00</span></div>
+        </div>
+      </div>
+
+      <aside class="encore">
+        <div class="rating" id="rating" aria-label="Schwierigkeit"></div>
+        <div class="stats" id="stats"></div>
+        <div class="opt-group">
+          <div class="opt-title">Spielstil</div>
+          <div class="seg small" id="mode-seg">
+            <button data-mode="auto">Auto</button>
+            <button data-mode="guitar">Gitarre</button>
+            <button data-mode="groove">Groove</button>
+          </div>
+          <label class="toggle"><input type="checkbox" id="o-ghl" checked><span></span>6-Bund-Chart</label>
+          <label class="toggle"><input type="checkbox" id="o-five" checked><span></span>5-Bund-Chart</label>
+          <label class="toggle" id="o-split-wrap"><input type="checkbox" id="o-split" checked><span></span>Gitarre als eigene Spur<small>wird bei Fehlern leiser</small></label>
+          <label class="toggle" id="o-video-wrap"><input type="checkbox" id="o-video" checked><span></span>Video übernehmen</label>
+        </div>
+        <button class="btn ghost" id="rebuild" hidden>↻ Neu bauen</button>
+        <a class="btn big" id="download" href="#" download>
+          <span class="btn-top">Auf die Bühne</span>
+          <span class="btn-sub" id="dl-sub">.sng herunterladen</span>
+        </a>
+        <button class="btn ghost" id="again">＋ Nächster Song</button>
+      </aside>
+    </section>
+
+    <!-- Fehler -->
+    <section class="screen screen-error" id="screen-error" role="alert">
+      <div class="broken-string" aria-hidden="true"></div>
+      <h2>Saite gerissen.</h2>
+      <p id="error-text">Etwas ist schiefgelaufen.</p>
+      <button class="btn" id="retry">Nochmal versuchen</button>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status"></div>
+  <div class="drag-veil" id="drag-veil" aria-hidden="true"><div>Loslassen zum Rocken</div></div>
+
+  <audio id="audio-main" preload="auto"></audio>
+  <audio id="audio-gtr" preload="auto"></audio>
+  <script src="app.js"></script>
+</body>
+</html>

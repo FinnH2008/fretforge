@@ -1,0 +1,806 @@
+/* FretForge – Oberfläche. Reines JavaScript, keine Abhängigkeiten. */
+(() => {
+  "use strict";
+
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const body = document.body;
+
+  const state = {
+    job: null,
+    jobId: null,
+    poll: null,
+    chart: null,
+    inst: "ghl",
+    diff: "Expert",
+    dirty: false,
+    refetchLyrics: false,
+    hasGuitarStem: false,
+  };
+
+  // ------------------------------------------------------------------ Helfer
+  function screen(name) {
+    body.dataset.screen = name;
+    body.classList.toggle("busy", name === "work");
+    if (name !== "done") stop();
+  }
+
+  let toastTimer;
+  function toast(msg) {
+    const t = $("#toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove("show"), 3800);
+  }
+
+  const fmt = (s) => {
+    s = Math.max(0, s || 0);
+    return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+  };
+
+  async function api(path, opts = {}) {
+    const res = await fetch(path, opts);
+    if (!res.ok) {
+      let detail = res.statusText;
+      try { detail = (await res.json()).detail || detail; } catch (_) { /* egal */ }
+      throw new Error(detail);
+    }
+    return res.json();
+  }
+
+  // ------------------------------------------------------------------ Motor-Status
+  api("/api/health").then((h) => {
+    const pill = $("#engine");
+    pill.classList.add(h.demucs ? "ok" : "warn");
+    $(".label", pill).textContent = h.demucs ? "Gitarren-Trennung aktiv" : "Schnellmodus (ohne Stem-Trennung)";
+    pill.title = h.demucs
+      ? "Demucs trennt Gitarre, Bass, Schlagzeug & Gesang – für die genauesten Charts."
+      : "Demucs ist nicht installiert: Charts werden aus dem Gesamtmix erzeugt (ungenauer).";
+  }).catch(() => { $("#engine .label").textContent = "Server nicht erreichbar"; });
+
+  // ------------------------------------------------------------------ Idle-Highway (Startseite)
+  const gemsEl = $("#drop-gems");
+  const strikeKeys = $$(".strikebar .k");
+  function spawnGem() {
+    if (body.dataset.screen !== "drop" || document.hidden) return;
+    const lane = Math.floor(Math.random() * 3);
+    const black = Math.random() < 0.45;
+    const g = document.createElement("i");
+    const dur = 2.1;
+    g.className = `gem ${black ? "b" : "w"}${Math.random() < 0.12 ? " sp" : ""}`;
+    g.style.setProperty("--lane", lane);
+    g.style.setProperty("--dur", `${dur}s`);
+    gemsEl.appendChild(g);
+    setTimeout(() => {
+      const key = strikeKeys[lane * 2 + (black ? 0 : 1)];
+      key.classList.add("flash");
+      setTimeout(() => key.classList.remove("flash"), 140);
+    }, dur * 1000 * 0.86);
+    setTimeout(() => g.remove(), dur * 1000 + 50);
+  }
+  // Rhythmisch: Achtel bei ~112 BPM mit Pausen
+  let beat = 0;
+  setInterval(() => {
+    beat++;
+    const pattern = [1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 1, 1, 0];
+    if (pattern[beat % 16]) spawnGem();
+  }, 268);
+
+  // ------------------------------------------------------------------ Datei ablegen
+  const dz = $("#dropzone");
+  const fileInput = $("#file");
+  dz.addEventListener("click", () => fileInput.click());
+  dz.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); } });
+  fileInput.addEventListener("change", () => { if (fileInput.files[0]) upload(fileInput.files[0]); fileInput.value = ""; });
+
+  let dragDepth = 0;
+  window.addEventListener("dragenter", (e) => {
+    if (!e.dataTransfer || ![...e.dataTransfer.types].includes("Files")) return;
+    dragDepth++;
+    if (body.dataset.screen === "drop" || body.dataset.screen === "error") body.classList.add("dragging");
+    dz.classList.add("hot");
+  });
+  window.addEventListener("dragleave", () => {
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (!dragDepth) { body.classList.remove("dragging"); dz.classList.remove("hot"); }
+  });
+  window.addEventListener("dragover", (e) => e.preventDefault());
+  window.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dragDepth = 0;
+    body.classList.remove("dragging");
+    dz.classList.remove("hot");
+    const f = e.dataTransfer.files && e.dataTransfer.files[0];
+    if (!f) return;
+    if (body.dataset.screen === "done" && f.type.startsWith("image/")) return uploadCover(f);
+    if (body.dataset.screen === "drop" || body.dataset.screen === "error") upload(f);
+  });
+  window.addEventListener("keydown", (e) => {
+    if (e.target.closest("input")) return;
+    if (body.dataset.screen === "drop" && e.code === "Space") { e.preventDefault(); fileInput.click(); }
+    if (body.dataset.screen === "done") {
+      if (e.code === "Space") { e.preventDefault(); togglePlay(); }
+      if (e.code === "ArrowRight") seek(now() + 5);
+      if (e.code === "ArrowLeft") seek(now() - 5);
+    }
+  });
+
+  function upload(file) {
+    const mode = ($("input[name=mode]:checked") || {}).value || "auto";
+    $("#work-file").textContent = file.name;
+    resetSetlist();
+    setWork(0, "Wird hochgeladen …", "read");
+    screen("work");
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("mode", mode);
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/jobs");
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) setWork(0.08 * e.loaded / e.total, `Wird hochgeladen … ${Math.round(100 * e.loaded / e.total)} %`, "read");
+    };
+    xhr.onload = () => {
+      let data = {};
+      try { data = JSON.parse(xhr.responseText); } catch (_) { /* leer */ }
+      if (xhr.status >= 300) return fail(data.detail || "Upload fehlgeschlagen");
+      state.jobId = data.id;
+      state.dirty = false;
+      startPolling();
+    };
+    xhr.onerror = () => fail("Verbindung zum Server verloren.");
+    xhr.send(fd);
+  }
+
+  function fail(msg) {
+    clearInterval(state.poll);
+    $("#error-text").textContent = msg;
+    screen("error");
+  }
+  $("#retry").addEventListener("click", () => screen("drop"));
+  $("#home").addEventListener("click", (e) => { e.preventDefault(); goHome(); });
+  $("#again").addEventListener("click", goHome);
+  function goHome() {
+    clearInterval(state.poll);
+    if (state.jobId) fetch(`/api/jobs/${state.jobId}`, { method: "DELETE" }).catch(() => {});
+    state.jobId = null;
+    state.chart = null;
+    screen("drop");
+  }
+
+  // ------------------------------------------------------------------ Fortschritt
+  const STEPS = ["read", "split", "beat", "notes", "meta", "build"];
+  function resetSetlist() { $$("#setlist li").forEach((li) => li.classList.remove("active", "done")); }
+  function stepFor(job) {
+    const m = (job.message || "").toLowerCase();
+    if (job.stage === "metadata") return "meta";
+    if (job.stage === "building") return "build";
+    if (m.includes("getrennt")) return "split";
+    if (m.includes("takt")) return "beat";
+    if (m.includes("noten") || m.includes("struktur") || m.includes("analyse fertig")) return "notes";
+    return "read";
+  }
+  function setWork(frac, msg, step) {
+    const idx = STEPS.indexOf(step);
+    $$("#setlist li").forEach((li, i) => {
+      li.classList.toggle("done", i < idx);
+      li.classList.toggle("active", i === idx);
+    });
+    const total = Math.min(1, (idx + Math.max(0, Math.min(1, frac))) / STEPS.length);
+    $("#work-fill").style.width = `${total * 100}%`;
+    $("#work-glow").style.left = `calc(${total * 100}% - 30px)`;
+    $("#work-msg").textContent = msg;
+  }
+
+  function startPolling() {
+    clearInterval(state.poll);
+    const tick = async () => {
+      try {
+        const job = await api(`/api/jobs/${state.jobId}`);
+        state.job = job;
+        if (job.stage === "error") return fail(job.error || "Unbekannter Fehler");
+        if (job.stage === "done") {
+          clearInterval(state.poll);
+          await showResult(job);
+          return;
+        }
+        if (body.dataset.screen === "work") {
+          const step = stepFor(job);
+          // innerhalb der Analyse den Gesamtfortschritt auf die Schritte verteilen
+          let frac = job.progress;
+          if (job.stage === "analyzing") {
+            const ranges = { read: [0, .1], split: [.1, .55], beat: [.55, .65], notes: [.65, 1] };
+            const [a, b] = ranges[step] || [0, 1];
+            frac = (job.progress - a) / (b - a);
+          }
+          setWork(frac, job.message, step);
+        } else {
+          $("#dl-sub").textContent = job.message;
+        }
+      } catch (err) {
+        fail(err.message);
+      }
+    };
+    tick();
+    state.poll = setInterval(tick, 700);
+  }
+
+  // ------------------------------------------------------------------ Ergebnis
+  async function showResult(job) {
+    const first = body.dataset.screen !== "done";
+    const m = job.meta;
+    for (const k of ["title", "artist", "album", "year", "genre"]) {
+      const el = $(`#m-${k}`);
+      if (first || document.activeElement !== el) el.value = m[k] || "";
+    }
+    const chip = $("#lyrics-chip");
+    chip.className = `lyr ${m.lyrics}`;
+    chip.textContent = { synced: "♪ Text synchron", plain: "♪ Text (ohne Timing)", none: "♪ kein Text" }[m.lyrics];
+
+    const cover = $("#cover");
+    if (m.cover) {
+      const url = `/api/jobs/${job.id}/cover?ts=${Date.now()}`;
+      $("#cover-img").src = url;
+      $("#vinyl-label").style.backgroundImage = `url("${url}")`;
+      cover.classList.add("has");
+    } else {
+      $("#cover-img").removeAttribute("src");
+      $("#vinyl-label").style.backgroundImage = "";
+      cover.classList.remove("has");
+    }
+
+    const a = job.analysis || {};
+    const r = job.report || {};
+    const src = r.sources || {};
+    const srcName = { guitar: "Gitarre", lead: "Lead", groove: "Groove" };
+    const srcText = Object.entries(src).sort((x, y) => y[1] - x[1]).filter(([, v]) => v > 0.05)
+      .map(([k, v]) => `${srcName[k] || k} ${Math.round(v * 100)} %`).join(" · ");
+    $("#facts").innerHTML = [
+      `<span class="chip"><b>${a.bpm ?? "–"}</b> BPM</span>`,
+      `<span class="chip"><b>${a.meter ?? 4}/4</b> Takt</span>`,
+      `<span class="chip"><b>${fmt(a.duration)}</b> Länge</span>`,
+      r.triplet_feel ? `<span class="chip"><b>Swing</b> Triolen</span>` : "",
+      srcText ? `<span class="chip">${srcText}</span>` : "",
+      a.separated === false ? `<span class="chip">ohne Stem-Trennung</span>` : "",
+    ].join("");
+
+    const alts = (job.alternatives || []).filter((x) => x.title);
+    $("#alts").hidden = alts.length < 2;
+    $("#alts-list").innerHTML = "";
+    alts.slice(0, 4).forEach((alt) => {
+      const b = document.createElement("button");
+      b.className = "alt";
+      b.innerHTML = `${esc(alt.artist)} – ${esc(alt.title)}<small>${esc(alt.album || "")}</small>`;
+      b.addEventListener("click", () => {
+        $("#m-title").value = alt.title; $("#m-artist").value = alt.artist; $("#m-album").value = alt.album || "";
+        state.refetchLyrics = true;
+        markDirty();
+      });
+      $("#alts-list").appendChild(b);
+    });
+
+    // Optionen spiegeln
+    const o = job.options;
+    $$("#mode-seg button").forEach((b) => b.classList.toggle("on", b.dataset.mode === o.mode));
+    $("#o-ghl").checked = o.instruments.includes("ghl");
+    $("#o-five").checked = o.instruments.includes("five");
+    $("#o-split").checked = o.split_guitar_audio;
+    $("#o-video").checked = o.include_video;
+    $("#o-video-wrap").hidden = !a.video;
+    $("#o-split").closest("label").hidden = !a.separated;
+    $$("#inst-seg button").forEach((b) => { b.disabled = !o.instruments.includes(b.dataset.inst); });
+    if (!o.instruments.includes(state.inst)) state.inst = o.instruments[0];
+    $$("#inst-seg button").forEach((b) => b.classList.toggle("on", b.dataset.inst === state.inst));
+
+    // Stats
+    const notes = r.notes || {};
+    $("#stats").innerHTML = ["Expert", "Hard", "Medium", "Easy"].map((d) =>
+      `<div class="stat"><b>${notes[`${state.inst}/${d}`] ?? "–"}</b><span>${d}</span></div>`).join("");
+    renderRating((r.rating || {})[state.inst] ?? 0);
+    $("#dl-sub").textContent = `.sng herunterladen · ${(r.size / 1048576).toFixed(1)} MB`;
+    $("#download").href = `/api/jobs/${job.id}/download`;
+    $("#download").classList.remove("busy");
+    state.dirty = false;
+    state.refetchLyrics = false;
+    $("#rebuild").hidden = true;
+
+    screen("done");
+    await loadAudio(job.id);
+    await loadChart();
+  }
+
+  function renderRating(n) {
+    $("#rating").innerHTML = Array.from({ length: 6 }, (_, i) => `<i class="flame${i < n ? " lit" : ""}"></i>`).join("");
+    $("#rating").title = `Schwierigkeit ${n} von 6`;
+  }
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+  // Bearbeiten -> neu bauen
+  function markDirty() {
+    state.dirty = true;
+    $("#rebuild").hidden = false;
+  }
+  ["title", "artist", "album", "year", "genre"].forEach((k) => $(`#m-${k}`).addEventListener("input", () => {
+    if (k === "title" || k === "artist") state.refetchLyrics = true;
+    markDirty();
+  }));
+  $$("#mode-seg button").forEach((b) => b.addEventListener("click", () => {
+    $$("#mode-seg button").forEach((x) => x.classList.toggle("on", x === b));
+    markDirty();
+  }));
+  ["#o-ghl", "#o-five", "#o-split", "#o-video"].forEach((s) => $(s).addEventListener("change", () => {
+    if (!$("#o-ghl").checked && !$("#o-five").checked) { $(s).checked = true; toast("Mindestens ein Instrument muss an sein."); return; }
+    markDirty();
+  }));
+  $("#rebuild").addEventListener("click", rebuild);
+  $("#download").addEventListener("click", (e) => {
+    if (state.dirty) { e.preventDefault(); rebuild().then(() => toast("Neu gebaut – jetzt nochmal klicken zum Herunterladen.")); }
+  });
+
+  async function rebuild() {
+    const payload = {
+      title: $("#m-title").value, artist: $("#m-artist").value, album: $("#m-album").value,
+      year: $("#m-year").value, genre: $("#m-genre").value,
+      mode: ($("#mode-seg button.on") || {}).dataset?.mode || "auto",
+      instruments: [$("#o-ghl").checked && "ghl", $("#o-five").checked && "five"].filter(Boolean),
+      split_guitar_audio: $("#o-split").checked, include_video: $("#o-video").checked,
+      refetch_lyrics: state.refetchLyrics,
+    };
+    $("#rebuild").hidden = true;
+    $("#download").classList.add("busy");
+    $("#dl-sub").textContent = "wird neu gebaut …";
+    stop();
+    try {
+      await api(`/api/jobs/${state.jobId}/rebuild`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+      });
+      startPolling();
+    } catch (err) {
+      toast(err.message);
+      $("#download").classList.remove("busy");
+    }
+  }
+
+  async function uploadCover(file) {
+    if (!state.jobId) return;
+    const fd = new FormData();
+    fd.append("file", file);
+    try {
+      await api(`/api/jobs/${state.jobId}/cover`, { method: "POST", body: fd });
+      const url = `/api/jobs/${state.jobId}/cover?ts=${Date.now()}`;
+      $("#cover-img").src = url;
+      $("#vinyl-label").style.backgroundImage = `url("${url}")`;
+      $("#cover").classList.add("has");
+      markDirty();
+      toast("Neues Cover übernommen.");
+    } catch (err) { toast(err.message); }
+  }
+  const coverEl = $("#cover");
+  coverEl.addEventListener("dragover", (e) => { e.preventDefault(); coverEl.classList.add("drop-ok"); });
+  coverEl.addEventListener("dragleave", () => coverEl.classList.remove("drop-ok"));
+  coverEl.addEventListener("drop", () => coverEl.classList.remove("drop-ok"));
+  coverEl.addEventListener("click", () => {
+    const inp = document.createElement("input");
+    inp.type = "file"; inp.accept = "image/*";
+    inp.onchange = () => inp.files[0] && uploadCover(inp.files[0]);
+    inp.click();
+  });
+
+  // ------------------------------------------------------------------ Vorschau: Audio
+  const audioMain = $("#audio-main");
+  const audioGtr = $("#audio-gtr");
+  async function loadAudio(id) {
+    const ts = Date.now();
+    stop();
+    audioMain.src = `/api/jobs/${id}/audio?ts=${ts}`;
+    state.hasGuitarStem = !!(state.job && state.job.guitar_audio);
+    if (state.hasGuitarStem) audioGtr.src = `/api/jobs/${id}/audio?stem=guitar&ts=${ts}`;
+    else audioGtr.removeAttribute("src");
+  }
+  let idleTime = 0;
+  const now = () => (audioMain.src && !isNaN(audioMain.currentTime) && (audioMain.currentTime > 0 || !audioMain.paused))
+    ? audioMain.currentTime : idleTime;
+  function togglePlay() { audioMain.paused ? play() : stop(); }
+  function play() {
+    if (!audioMain.src) return;
+    if (audioMain.currentTime === 0 && idleTime) audioMain.currentTime = idleTime;
+    audioMain.play().catch(() => toast("Wiedergabe wurde vom Browser blockiert – nochmal klicken."));
+    if (state.hasGuitarStem) { audioGtr.currentTime = audioMain.currentTime; audioGtr.play().catch(() => {}); }
+    body.classList.add("playing");
+  }
+  function stop() {
+    audioMain.pause(); audioGtr.pause();
+    body.classList.remove("playing");
+  }
+  function seek(t) {
+    const len = audioMain.duration || (state.chart ? state.chart.beats.at(-1).t : 0);
+    t = Math.max(0, Math.min(len || 0, t));
+    idleTime = t;
+    if (audioMain.src) audioMain.currentTime = t;
+    if (state.hasGuitarStem) audioGtr.currentTime = t;
+    hits.clear();
+  }
+  audioMain.addEventListener("ended", stop);
+  $("#play").addEventListener("click", play);
+  $("#canvas-wrap").addEventListener("click", (e) => { if (e.target.id === "hw") togglePlay(); });
+
+  // Zeitleiste
+  const tl = $("#timeline");
+  let scrubbing = false;
+  const tlSeek = (e) => {
+    const rect = $(".tl-track", tl).getBoundingClientRect();
+    const f = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    seek(f * (audioMain.duration || 0));
+  };
+  tl.addEventListener("pointerdown", (e) => { scrubbing = true; tl.setPointerCapture(e.pointerId); tlSeek(e); });
+  tl.addEventListener("pointermove", (e) => scrubbing && tlSeek(e));
+  tl.addEventListener("pointerup", () => { scrubbing = false; });
+  audioMain.addEventListener("loadedmetadata", () => {
+    $("#tl-len").textContent = fmt(audioMain.duration);
+    drawMarks();
+  });
+
+  function drawMarks() {
+    const marks = $("#tl-marks");
+    marks.innerHTML = "";
+    if (!state.chart || !audioMain.duration) return;
+    for (const s of state.chart.sections) {
+      const i = document.createElement("i");
+      i.style.left = `${(s.t / audioMain.duration) * 100}%`;
+      i.dataset.name = s.name;
+      marks.appendChild(i);
+    }
+  }
+
+  // Instrument / Schwierigkeit
+  $$("#inst-seg button").forEach((b) => b.addEventListener("click", () => {
+    if (b.disabled) return;
+    state.inst = b.dataset.inst;
+    $$("#inst-seg button").forEach((x) => x.classList.toggle("on", x === b));
+    if (state.job) {
+      const notes = (state.job.report || {}).notes || {};
+      $("#stats").innerHTML = ["Expert", "Hard", "Medium", "Easy"].map((d) =>
+        `<div class="stat"><b>${notes[`${state.inst}/${d}`] ?? "–"}</b><span>${d}</span></div>`).join("");
+      renderRating(((state.job.report || {}).rating || {})[state.inst] ?? 0);
+    }
+    loadChart();
+  }));
+  $$("#diff-seg button").forEach((b) => b.addEventListener("click", () => {
+    state.diff = b.dataset.diff;
+    $$("#diff-seg button").forEach((x) => x.classList.toggle("on", x === b));
+    loadChart();
+  }));
+
+  async function loadChart() {
+    if (!state.jobId) return;
+    try {
+      state.chart = await api(`/api/jobs/${state.jobId}/chart?instrument=${state.inst}&difficulty=${state.diff}`);
+      hits.clear();
+      if (!audioMain.currentTime) {
+        const first = state.chart.notes[0];
+        idleTime = first ? Math.max(0, first.t - 1.2) : 0;
+      }
+      drawMarks();
+    } catch (err) { toast(err.message); }
+  }
+
+  // ------------------------------------------------------------------ Vorschau: Highway (Canvas)
+  const canvas = $("#hw");
+  const ctx = canvas.getContext("2d");
+  const LOOK = 1.9; // Sekunden Vorschau
+  const K = 3.0; // Perspektive
+  const P_FAR = 1 / (1 + K);
+  const FIVE_COLORS = { G: "#3ddc58", R: "#ff3b4f", Y: "#ffd23d", B: "#3d8bff", O: "#ff8a1f" };
+  const hits = new Map(); // Note -> Zeitpunkt des Treffers (für Effekte)
+  const particles = [];
+  const laneFlash = {};
+  let W = 0, H = 0, DPR = 1;
+
+  function resize() {
+    const r = canvas.getBoundingClientRect();
+    DPR = Math.min(2, window.devicePixelRatio || 1);
+    W = r.width; H = r.height;
+    canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  new ResizeObserver(resize).observe(canvas);
+
+  function geom() {
+    const strikeY = H * 0.86, horizonY = H * 0.1;
+    const width = Math.min(W * 0.78, H * 0.9);
+    return { strikeY, horizonY, width, cx: W / 2 };
+  }
+  function proj(z, u, g) {
+    // z: 0 = Schlaglinie, 1 = Horizont; u: -0.5..0.5 quer
+    const p = 1 / (1 + K * Math.max(-0.2, z));
+    const y = g.horizonY + (g.strikeY - g.horizonY) * ((p - P_FAR) / (1 - P_FAR));
+    return { x: g.cx + u * g.width * p, y, s: p };
+  }
+
+  function laneInfo() {
+    if (state.inst === "ghl") return { n: 3, u: (c) => -0.5 + (c + 0.5) / 3 };
+    return { n: 5, u: (c) => -0.5 + (c + 0.5) / 5 };
+  }
+
+  function inSP(t) {
+    return state.chart && state.chart.star_power.some((s) => t >= s.t - 0.001 && t <= s.e + 0.001);
+  }
+
+  function drawHighway(g, t) {
+    // Fläche
+    const L = laneInfo();
+    const a = proj(-0.08, -0.5, g), b = proj(-0.08, 0.5, g), c = proj(1, 0.5, g), d = proj(1, -0.5, g);
+    const grad = ctx.createLinearGradient(0, g.horizonY, 0, g.strikeY);
+    grad.addColorStop(0, "rgba(20,14,36,0)");
+    grad.addColorStop(0.35, "rgba(26,18,46,.85)");
+    grad.addColorStop(1, "rgba(34,22,58,.95)");
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(c.x, c.y); ctx.lineTo(d.x, d.y); ctx.closePath(); ctx.fill();
+
+    // Star-Power-Glühen der Fläche
+    if (inSP(t)) {
+      ctx.fillStyle = "rgba(34,230,255,.06)";
+      ctx.fill();
+    }
+
+    // Ränder
+    const edge = (u, col) => {
+      ctx.strokeStyle = col; ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      const p0 = proj(-0.08, u, g), p1 = proj(1, u, g);
+      ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
+    };
+    const edgeGrad = ctx.createLinearGradient(0, g.horizonY, 0, g.strikeY);
+    edgeGrad.addColorStop(0, "rgba(255,255,255,0)");
+    edgeGrad.addColorStop(1, "rgba(255,255,255,.75)");
+    edge(-0.5, edgeGrad); edge(0.5, edgeGrad);
+    ctx.lineWidth = 1;
+    for (let i = 1; i < L.n; i++) {
+      const u = -0.5 + i / L.n;
+      const p0 = proj(-0.08, u, g), p1 = proj(1, u, g);
+      ctx.strokeStyle = "rgba(255,255,255,.10)";
+      ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
+    }
+
+    // Taktlinien
+    if (state.chart) {
+      for (const bt of state.chart.beats) {
+        const z = (bt.t - t) / LOOK;
+        if (z < -0.08 || z > 1) continue;
+        const l = proj(z, -0.5, g), r = proj(z, 0.5, g);
+        const fade = 1 - Math.max(0, z - 0.6) / 0.4;
+        ctx.strokeStyle = bt.bar ? `rgba(255,255,255,${0.45 * fade})` : `rgba(255,255,255,${0.14 * fade})`;
+        ctx.lineWidth = bt.bar ? 2.2 * l.s : 1.2 * l.s;
+        ctx.beginPath(); ctx.moveTo(l.x, l.y); ctx.lineTo(r.x, r.y); ctx.stroke();
+      }
+    }
+  }
+
+  function drawStrike(g, t) {
+    const L = laneInfo();
+    const y = g.strikeY;
+    // Schlaglinie
+    const l = proj(0, -0.5, g), r = proj(0, 0.5, g);
+    ctx.strokeStyle = "rgba(255,255,255,.35)"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(l.x, y); ctx.lineTo(r.x, y); ctx.stroke();
+    for (let c = 0; c < L.n; c++) {
+      const p = proj(0, L.u(c), g);
+      const lw = g.width / L.n;
+      if (state.inst === "ghl") {
+        for (const [row, dy] of [["B", -0.22], ["W", 0.22]]) {
+          const key = `${row}${c + 1}`;
+          const fl = Math.max(0, 1 - (t - (laneFlash[key] ?? -9)) / 0.18);
+          const w = lw * 0.36, h = lw * 0.2;
+          const x = p.x - w / 2, yy = y + dy * lw * 0.6 - h / 2;
+          ctx.fillStyle = row === "W" ? `rgba(244,240,255,${0.35 + 0.65 * fl})` : `rgba(15,11,22,.9)`;
+          ctx.strokeStyle = row === "W" ? "rgba(255,255,255,.6)" : `rgba(244,240,255,${0.6 + 0.4 * fl})`;
+          ctx.lineWidth = 2;
+          roundRect(x, yy, w, h, h * 0.35); ctx.fill(); ctx.stroke();
+          if (fl > 0) { ctx.shadowColor = "#ff2bd6"; ctx.shadowBlur = 25 * fl; ctx.stroke(); ctx.shadowBlur = 0; }
+        }
+      } else {
+        const col = "GRYBO"[c];
+        const fl = Math.max(0, 1 - (t - (laneFlash[col] ?? -9)) / 0.18);
+        ctx.strokeStyle = FIVE_COLORS[col]; ctx.lineWidth = 4;
+        ctx.fillStyle = `rgba(255,255,255,${0.08 + 0.6 * fl})`;
+        ctx.beginPath(); ctx.ellipse(p.x, y, lw * 0.32, lw * 0.13, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        if (fl > 0) { ctx.shadowColor = FIVE_COLORS[col]; ctx.shadowBlur = 30 * fl; ctx.stroke(); ctx.shadowBlur = 0; }
+      }
+    }
+  }
+
+  function roundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+  }
+
+  function laneCols(lanes) {
+    // -> [{col, kind}] kind: W/B/five-Farbe/open
+    return lanes.map((ln) => {
+      if (ln === "open") return { col: -1, kind: "open" };
+      if (state.inst === "ghl") return { col: +ln[1] - 1, kind: ln[0] };
+      return { col: "GRYBO".indexOf(ln), kind: ln };
+    });
+  }
+
+  function drawNotes(g, t) {
+    if (!state.chart) return;
+    const L = laneInfo();
+    const lw = g.width / L.n;
+    const notes = state.chart.notes;
+    // grob suchen
+    let lo = 0, hi = notes.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (notes[mid].t + (notes[mid].d || 0) < t - 0.2) lo = mid + 1; else hi = mid; }
+    const visible = [];
+    for (let i = lo; i < notes.length; i++) {
+      const n = notes[i];
+      if (n.t - t > LOOK) break;
+      visible.push(n);
+    }
+    // Haltenoten zuerst (liegen unter den Gems)
+    for (const n of visible) {
+      if (!n.d) continue;
+      for (const { col, kind } of laneCols(n.l)) {
+        const u = col < 0 ? 0 : L.u(col);
+        const z0 = Math.max(0, (n.t - t) / LOOK), z1 = Math.min(1, (n.t + n.d - t) / LOOK);
+        if (z1 <= 0 || z0 >= z1) continue;
+        const half = (col < 0 ? 0.42 : 0.07) * (lw / g.width);
+        const a = proj(z0, u - half, g), b = proj(z0, u + half, g), c = proj(z1, u + half, g), d = proj(z1, u - half, g);
+        const colr = sustainColor(kind, n.t);
+        ctx.fillStyle = colr;
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(c.x, c.y); ctx.lineTo(d.x, d.y); ctx.closePath(); ctx.fill();
+      }
+    }
+    // Gems von hinten nach vorne
+    for (let i = visible.length - 1; i >= 0; i--) {
+      const n = visible[i];
+      const z = (n.t - t) / LOOK;
+      if (z < -0.06) continue;
+      if (z <= 0 && !hits.has(n)) hit(n, g, t);
+      if (z < 0) continue;
+      const sp = inSP(n.t);
+      const cols = laneCols(n.l);
+      const fade = z > 0.75 ? 1 - (z - 0.75) / 0.25 : 1;
+      ctx.globalAlpha = Math.max(0, fade);
+      if (cols[0].kind === "open") {
+        const a = proj(z, -0.46, g), b = proj(z, 0.46, g);
+        ctx.lineWidth = 9 * a.s; ctx.lineCap = "round";
+        ctx.strokeStyle = sp ? "#22e6ff" : "#c79bff";
+        ctx.shadowColor = ctx.strokeStyle; ctx.shadowBlur = 16 * a.s;
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+        ctx.shadowBlur = 0; ctx.lineCap = "butt";
+      } else if (state.inst === "ghl") {
+        const byCol = {};
+        for (const { col, kind } of cols) (byCol[col] = byCol[col] || []).push(kind);
+        for (const col in byCol) {
+          const p = proj(z, L.u(+col), g);
+          drawGhlGem(p.x, p.y, lw * 0.6 * p.s, byCol[col], sp);
+        }
+      } else {
+        for (const { col, kind } of cols) {
+          const p = proj(z, L.u(col), g);
+          drawFiveGem(p.x, p.y, lw * 0.36 * p.s, FIVE_COLORS[kind], sp);
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  function sustainColor(kind, t) {
+    if (inSP(t)) return "rgba(34,230,255,.55)";
+    if (kind === "W") return "rgba(244,240,255,.55)";
+    if (kind === "B") return "rgba(160,140,200,.55)";
+    if (kind === "open") return "rgba(199,155,255,.35)";
+    return (FIVE_COLORS[kind] || "#fff") + "99";
+  }
+
+  function drawGhlGem(x, y, size, kinds, sp) {
+    const w = size, h = size * 0.5;
+    const both = kinds.includes("W") && kinds.includes("B");
+    ctx.save();
+    if (sp) { ctx.shadowColor = "#22e6ff"; ctx.shadowBlur = 18; }
+    roundRect(x - w / 2, y - h / 2, w, h, h * 0.45);
+    ctx.clip();
+    if (both) {
+      ctx.fillStyle = "#0f0b16"; ctx.fillRect(x - w / 2, y - h / 2, w / 2, h);
+      ctx.fillStyle = "#f4f0ff"; ctx.fillRect(x, y - h / 2, w / 2, h);
+    } else if (kinds.includes("W")) {
+      const gr = ctx.createLinearGradient(0, y - h / 2, 0, y + h / 2);
+      gr.addColorStop(0, "#ffffff"); gr.addColorStop(1, "#bdb4d6");
+      ctx.fillStyle = gr; ctx.fillRect(x - w / 2, y - h / 2, w, h);
+    } else {
+      const gr = ctx.createLinearGradient(0, y - h / 2, 0, y + h / 2);
+      gr.addColorStop(0, "#3a3150"); gr.addColorStop(1, "#08060d");
+      ctx.fillStyle = gr; ctx.fillRect(x - w / 2, y - h / 2, w, h);
+    }
+    ctx.restore();
+    roundRect(x - w / 2, y - h / 2, w, h, h * 0.45);
+    ctx.lineWidth = Math.max(1.5, size * 0.06);
+    ctx.strokeStyle = sp ? "#22e6ff" : (kinds.includes("B") ? "#f4f0ff" : "rgba(0,0,0,.4)");
+    ctx.stroke();
+  }
+
+  function drawFiveGem(x, y, r, color, sp) {
+    ctx.save();
+    ctx.shadowColor = sp ? "#22e6ff" : color; ctx.shadowBlur = 14 * (r / 20);
+    ctx.fillStyle = sp ? "#22e6ff" : color;
+    ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.55, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = "rgba(255,255,255,.9)";
+    ctx.beginPath(); ctx.ellipse(x, y - r * 0.05, r * 0.45, r * 0.22, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "rgba(0,0,0,.35)"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.55, 0, 0, Math.PI * 2); ctx.stroke();
+  }
+
+  function hit(n, g, t) {
+    hits.set(n, t);
+    if (audioMain.paused) return; // nur beim Abspielen funkeln
+    const L = laneInfo();
+    for (const { col, kind } of laneCols(n.l)) {
+      const key = state.inst === "ghl" ? (col < 0 ? null : `${kind}${col + 1}`) : kind;
+      if (key) laneFlash[key] = t;
+      const p = proj(0, col < 0 ? 0 : L.u(col), g);
+      const color = state.inst === "ghl" ? (inSP(n.t) ? "#22e6ff" : "#ff2bd6") : (FIVE_COLORS[kind] || "#c79bff");
+      for (let i = 0; i < 14; i++) {
+        const ang = -Math.PI * (0.1 + 0.8 * Math.random());
+        const sp = 120 + Math.random() * 260;
+        particles.push({ x: p.x, y: g.strikeY, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, life: 0.5 + Math.random() * 0.3, age: 0, color });
+      }
+    }
+  }
+
+  function drawParticles(dt) {
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.age += dt;
+      if (p.age > p.life) { particles.splice(i, 1); continue; }
+      p.vy += 520 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+      const a = 1 - p.age / p.life;
+      ctx.fillStyle = p.color; ctx.globalAlpha = a;
+      ctx.fillRect(p.x - 2, p.y - 2, 4, 4);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function updateHud(t) {
+    if (!state.chart) return;
+    const secs = state.chart.sections;
+    let cur = "";
+    for (const s of secs) { if (s.t <= t + 0.05) cur = s.name; else break; }
+    const hs = $("#hud-section");
+    if (hs.textContent !== cur) hs.textContent = cur;
+    const ph = state.chart.lyrics.find((p) => t >= p.t - 0.4 && t <= p.e + 0.2);
+    const hl = $("#hud-lyrics");
+    const key = ph ? `${ph.t}:${ph.words.filter((w) => w.t <= t).length}` : "";
+    if (hl.dataset.key !== key) {
+      hl.dataset.key = key;
+      hl.innerHTML = ph ? ph.words.map((w) => `<span class="${w.t <= t ? "sung" : ""}">${esc(w.w.replace(/-$/, ""))}</span>`).join(" ") : "";
+    }
+    const len = audioMain.duration || 0;
+    if (len) $("#tl-fill").style.width = `${(t / len) * 100}%`;
+    $("#tl-now").textContent = fmt(t);
+  }
+
+  let last = performance.now();
+  function frame(ts) {
+    const dt = Math.min(0.05, (ts - last) / 1000);
+    last = ts;
+    if (body.dataset.screen === "done" && W > 0) {
+      const t = now();
+      if (state.hasGuitarStem && !audioMain.paused && Math.abs(audioGtr.currentTime - audioMain.currentTime) > 0.06) {
+        audioGtr.currentTime = audioMain.currentTime;
+      }
+      ctx.clearRect(0, 0, W, H);
+      const g = geom();
+      drawHighway(g, t);
+      drawNotes(g, t);
+      drawStrike(g, t);
+      drawParticles(dt);
+      updateHud(t);
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();

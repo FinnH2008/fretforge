@@ -33,7 +33,7 @@ EXPERT = DifficultyRules("Expert", min_gap=0.075, max_nps=12.0, max_level=3, all
 HARD = DifficultyRules("Hard", min_gap=0.15, max_nps=7.0, max_level=2, allow_triplets=True, max_chord=2,
                        allow_open=True, sustain_min=0.36, max_jump_fast=1, fast_gap=0.2,
                        ghl_rows=("W", "B"), five_lanes=("G", "R", "Y", "B", "O"), density=0.75)
-MEDIUM = DifficultyRules("Medium", min_gap=0.24, max_nps=4.2, max_level=2, allow_triplets=False, max_chord=2,
+MEDIUM = DifficultyRules("Medium", min_gap=0.26, max_nps=3.6, max_level=2, allow_triplets=False, max_chord=2,
                          allow_open=False, sustain_min=0.42, max_jump_fast=1, fast_gap=0.32,
                          ghl_rows=("W", "B"), five_lanes=("G", "R", "Y", "B"), density=0.5)
 EASY = DifficultyRules("Easy", min_gap=0.42, max_nps=2.4, max_level=1, allow_triplets=False, max_chord=1,

@@ -1,0 +1,127 @@
+# FretForge
+
+**Song rein. Chart raus.** FretForge macht aus beliebigen Audio- oder Videodateien (MP3, MP4, WAV, FLAC, OGG,
+M4A, MKV …) fertige Clone-Hero-Songs im Einzeldatei-Format **`.sng`**. Darin stecken Chart, Audio, Cover,
+Songtext und Metadaten. Den Schwerpunkt bildet die **6-Bund-Gitarre (Guitar Hero Live)**, 5-Bund-Charts werden
+gleich mit erzeugt.
+
+## So funktioniert's
+
+```
+Datei ─► ffmpeg ─► Demucs (Gitarre, Bass, Drums, Gesang, Piano, Rest trennen)
+                     │
+                     ├─► Takt & Tempo (Beat-Tracking, Taktart, Eins) ──► Tempokarte
+                     ├─► Noten je Spur (Anschlag ±1 ms, Tonhöhe, Akkord, Dauer)
+                     └─► Songstruktur (Abschnitte)
+                                 │
+      Quellenwahl je 2 Takte: Gitarre ▸ Lead (Synth/Piano/Gesang) ▸ Groove (Drums & Bass)
+                                 │
+      Expert ─► Hard ─► Medium ─► Easy   (feste Spielbarkeitsregeln je Stufe)
+                                 │
+      Bünde nach Tonverlauf, Haltenoten, Star Power, Lyrics (LRCLIB), Cover & Infos (MusicBrainz)
+                                 │
+                              .sng
+```
+
+### Spielstile
+
+| Modus | Was passiert |
+| --- | --- |
+| **Automatisch** | Pro Abschnitt wird geschaut, was gerade spielt: Gitarre, wenn sie hörbar ist, sonst das Lead-Instrument, sonst wird zu Schlagzeug & Bass gegroovt. Das Genre (MusicBrainz) verschiebt die Schwelle: Bei Pop/Elektro muss die Gitarre deutlicher sein, bei Rock/Metal reicht weniger. |
+| **Gitarre** | Gitarre bevorzugen, wo immer sie zu hören ist. |
+| **Groove** | Im Takt mitspielen: Bass-Drum, Snare und Basslinie bestimmen die Noten. Gut für Pop, Elektro, Hip-Hop. |
+
+### Spielbarkeit
+
+Die Regeln stehen zentral in [`fretforge/charting/rules.py`](fretforge/charting/rules.py):
+
+| | Mindestabstand | max. Noten/s | feinstes Raster | Akkorde | Bünde (6-Bund) |
+| --- | --- | --- | --- | --- | --- |
+| Expert | 75 ms | 12 | 1/16, Triolen | bis 3 | alle + Open |
+| Hard | 150 ms | 7 | 1/8, Triolen | bis 2 | alle + Open |
+| Medium | 260 ms | 3,6 | 1/8 | bis 2 | alle |
+| Easy | 420 ms | 2,4 | 1/4 | keine | nur weiße Reihe |
+
+Leichtere Stufen sind immer eine Auswahl aus Expert (die wichtigsten Noten zuerst: Eins > Viertel > Achtel >
+Sechzehntel, starke Anschläge und Tonwechsel bevorzugt). Feine Rasterpositionen brauchen deutlich stärkere
+Belege, damit aus Hall und Doppelanschlägen keine unmöglichen Sechzehntel werden. Zum Schluss prüft ein Validator
+jede Spur und wirft verbleibende Regelverstöße raus.
+
+**Bundzuordnung (6-Bund):** Gleicher Ton in einer Phrase gibt immer den gleichen Bund. Bei bis zu drei Tönen
+bleibt die Phrase in einer Reihe (tiefe Lage weiß, hohe schwarz). Bei mehr Tönen läuft sie über die Leiter
+W1 → B1 → W2 → B2 → W3 → B3, ein höherer Ton geht also immer nach rechts oder oben. Erkannte Akkorde werden als
+Barré (W+B in einer Spalte) gegriffen, tiefe, schnell wiederholte Grundtöne als Open-Notes.
+
+## Starten
+
+### Docker (empfohlen)
+
+```bash
+docker compose up -d --build
+```
+
+Danach läuft FretForge unter <http://localhost:8000>. Beim Bauen wird das Demucs-Modell mit heruntergeladen,
+danach funktioniert die Analyse offline. Nur die Suche nach Songinfos, Cover und Songtext braucht Internet.
+
+Mit NVIDIA-Grafikkarte geht die Stem-Trennung deutlich schneller (Sekunden statt ein bis zwei Minuten pro Song):
+
+```bash
+docker build -t fretforge --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu124 .
+```
+
+und in `docker-compose.yml` den `deploy`-Block einkommentieren.
+
+### Lokal (Python ≥ 3.11, ffmpeg)
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install torch torchaudio            # passend zur Hardware, siehe pytorch.org
+pip install -e ".[separation,dev]"
+fretforge serve                         # Weboberfläche auf http://localhost:8000
+```
+
+Ohne Demucs läuft FretForge im **Schnellmodus**: Analysiert wird dann der Gesamtmix. Das geht, ist für
+Gitarrencharts aber klar ungenauer.
+
+### Kommandozeile
+
+```bash
+fretforge "Interpret - Titel.mp3"              # -> "Interpret - Titel.sng"
+fretforge *.flac -o ~/CloneHero/Songs --mode groove
+fretforge video.mp4 --only ghl --chart          # nur 6-Bund, notes.chart zusätzlich ablegen
+```
+
+## Entwicklung
+
+```bash
+pytest
+```
+
+Die Tests erzeugen synthetische Songs mit exakt bekanntem Tempo, Takt und Noten. Sie prüfen Timing (unter 10 ms),
+Tempokarte, Bundzuordnung, Spielbarkeit aller Stufen, den Groove-Modus bei Songs ohne Gitarre, das Erkennen von
+Swing/Triolen und das `.sng`-Format.
+
+Aufbau:
+
+```
+fretforge/
+  audio/      io (ffmpeg), separation (Demucs/HPSS), beats (Takt), features (Noten)
+  charting/   grid (Tempokarte), events (Quellenwahl, Raster, Auswahl), rules, lanes, finish, generate
+  formats/    chart (.chart), sng (.sng)
+  meta/       identify (MusicBrainz, Cover Art Archive), lyrics (LRCLIB), sections
+  web/        server (FastAPI) + static (Oberfläche)
+  pipeline.py Analyse -> Chart -> Paket
+```
+
+## Externe Dienste
+
+- [MusicBrainz](https://musicbrainz.org) und das [Cover Art Archive](https://coverartarchive.org): Titel, Interpret, Album, Jahr, Genre, Cover
+- [LRCLIB](https://lrclib.net): synchronisierte Songtexte
+
+Alle drei sind frei und kommen ohne API-Schlüssel aus. Über `FRETFORGE_CONTACT` lässt sich eine Kontaktangabe für
+den User-Agent setzen, so wie MusicBrainz es sich wünscht. Mit `FRETFORGE_OFFLINE=1` bleiben alle Online-Abfragen aus.
+
+## Formate
+
+- `.sng`: [SngFileFormat](https://github.com/mdsitton/SngFileFormat) (Version 1)
+- `.chart`: Moonscraper/Clone-Hero-Textformat, Auflösung 192, GHL-Bünde W1–W3 = 0–2, B1/B2 = 3/4, B3 = 8, Open = 7

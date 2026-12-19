@@ -43,7 +43,9 @@ class BeatGrid:
 
 def onset_envelope(y: np.ndarray, sr: int = SAMPLE_RATE, fmin: float | None = None,
                    fmax: float | None = None) -> np.ndarray:
-    S = librosa.feature.melspectrogram(y=y, sr=sr, n_fft=2048, hop_length=HOP, n_mels=96,
+    lo, hi = fmin or 0.0, fmax or sr / 2
+    n_mels = 96 if hi - lo > 3000 else 48 if hi - lo > 600 else 16  # schmale Bänder: weniger Filter
+    S = librosa.feature.melspectrogram(y=y, sr=sr, n_fft=2048, hop_length=HOP, n_mels=n_mels,
                                        fmin=fmin or 0.0, fmax=fmax)
     S_db = librosa.power_to_db(S, ref=np.max)
     env = librosa.onset.onset_strength(S=S_db, sr=sr, hop_length=HOP, lag=2, max_size=3)
