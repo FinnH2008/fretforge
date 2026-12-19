@@ -1,0 +1,94 @@
+"""Stem-Trennung mit Demucs (htdemucs_6s: drums, bass, other, vocals, guitar, piano).
+
+Demucs ist optional. Fehlt es, wird mit einer einfachen Harmonisch/Perkussiv-Trennung
+(HPSS) gearbeitet – das funktioniert, ist aber für Gitarrencharts deutlich ungenauer.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from .io import SAMPLE_RATE
+
+log = logging.getLogger(__name__)
+
+DEMUCS_MODEL = "htdemucs_6s"
+
+
+@dataclass
+class Stems:
+    mix: np.ndarray  # (2, n)
+    stems: dict[str, np.ndarray] = field(default_factory=dict)  # Name -> (2, n)
+    separated: bool = False  # True = echte Demucs-Trennung
+
+    def mono(self, name: str) -> np.ndarray:
+        src = self.mix if name == "mix" else self.stems[name]
+        return src.mean(axis=0)
+
+    def has(self, name: str) -> bool:
+        return name == "mix" or name in self.stems
+
+
+def demucs_available() -> bool:
+    try:
+        import demucs.apply  # noqa: F401
+        import demucs.pretrained  # noqa: F401
+        import torch  # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
+def _device() -> str:
+    import torch
+
+    if torch.cuda.is_available():
+        return "cuda"
+    if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
+        return "mps"
+    return "cpu"
+
+
+def separate_demucs(mix: np.ndarray, progress=None) -> dict[str, np.ndarray]:
+    import torch
+    from demucs.apply import apply_model
+    from demucs.pretrained import get_model
+
+    model = get_model(DEMUCS_MODEL)
+    model.eval()
+    if model.samplerate != SAMPLE_RATE:
+        raise RuntimeError("Unerwartete Demucs-Samplerate")
+    wav = torch.from_numpy(np.ascontiguousarray(mix)).float()
+    ref = wav.mean(0)
+    mean, std = ref.mean(), ref.std() + 1e-8
+    wav = (wav - mean) / std
+    device = _device()
+    with torch.no_grad():
+        out = apply_model(model, wav[None], device=device, shifts=1, split=True, overlap=0.25,
+                          progress=False, num_workers=0)[0]
+    out = out * std + mean
+    return {name: out[i].cpu().numpy().astype(np.float32) for i, name in enumerate(model.sources)}
+
+
+def separate_hpss(mix: np.ndarray) -> dict[str, np.ndarray]:
+    import librosa
+
+    harm, perc = [], []
+    for ch in mix:
+        stft = librosa.stft(ch, n_fft=2048, hop_length=512)
+        h, p = librosa.decompose.hpss(stft, margin=2.0)
+        harm.append(librosa.istft(h, hop_length=512, length=ch.shape[0]))
+        perc.append(librosa.istft(p, hop_length=512, length=ch.shape[0]))
+    return {"harmonic": np.array(harm, dtype=np.float32), "percussive": np.array(perc, dtype=np.float32)}
+
+
+def separate(mix: np.ndarray, use_demucs: bool = True) -> Stems:
+    if use_demucs and demucs_available():
+        try:
+            return Stems(mix=mix, stems=separate_demucs(mix), separated=True)
+        except Exception as exc:  # z. B. Modell nicht ladbar (offline)
+            log.warning("Demucs-Trennung fehlgeschlagen, nutze HPSS: %s", exc)
+    return Stems(mix=mix, stems=separate_hpss(mix), separated=False)
