@@ -80,3 +80,31 @@ def test_swing_detected_as_triplets():
     assert res.report.triplet_feel
     ticks = [n.tick for n in res.song.tracks[(Instrument.GHL, "Expert")].notes]
     assert any(t % 192 in (64, 128) for t in ticks)
+
+
+def test_random_onsets_are_not_triplets():
+    from fretforge.charting.events import detect_triplet_feel
+    from fretforge.charting.grid import ChartGrid
+    from fretforge.charting.model import TempoMap, TempoMarker
+
+    grid = ChartGrid(tempo=TempoMap([TempoMarker(0, 120)]), pad=0.0, beats=np.arange(0, 200, 0.5), meter=4)
+    rng = np.random.default_rng(3)
+    assert not detect_triplet_feel(list(rng.uniform(0, 180, 2000)), grid)
+
+
+def test_sustained_guitar_without_attacks_uses_drum_rhythm():
+    """Fuzz-Wand ohne klare Anschläge: Rhythmus von Drums/Bass, Töne weiter von der Gitarre."""
+    mix, stems, info = make_song(bpm=120, bars=12)
+    sr = 44100
+    t = np.arange(stems["guitar"].shape[1]) / sr
+    # Gitarre als durchgehender, leicht schwankender Akkord ohne Rhythmus
+    pad = 0.3 * np.tanh(3 * (np.sin(2 * np.pi * 82.4 * t) + 0.7 * np.sin(2 * np.pi * 123.5 * t)))
+    pad *= 1 + 0.15 * np.sin(2 * np.pi * 0.37 * t)
+    stems["guitar"] = np.stack([pad, pad]).astype(np.float32)
+    mix = (stems["drums"] + stems["guitar"] + stems["bass"]).astype(np.float32)
+    an = analyze_audio(mix, stems=Stems(mix=mix, stems=stems, separated=True))
+    res = build_package(an, SongMeta(title="T"), BuildOptions())
+    assert res.report.sources.get("hybrid", 0) > 0.6, res.report.sources
+    notes = res.song.tracks[(Instrument.GHL, "Expert")].notes
+    assert len(notes) > 40
+    assert all(n.tick % 96 == 0 for n in notes)  # Beats und Achtel wie das Schlagzeug

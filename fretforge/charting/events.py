@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from ..audio.features import SourceFeatures, activity
+from ..audio.features import Onset, SourceFeatures, activity, rhythm_score
 from .grid import ChartGrid
 from .model import RESOLUTION
 from .rules import LEVEL_THRESHOLD, LEVEL_WEIGHT, DifficultyRules
@@ -52,11 +52,14 @@ class Candidate:
         return LEVEL_WEIGHT[self.level] * 0.55 + self.strength * 0.37 + melodic + 0.04 * self.chord
 
 
+RHYTHM_OK = 1.6  # ab hier gelten die Anschläge einer Spur als rhythmisch verlässlich
+
+
 @dataclass
 class SectionPlan:
     start_tick: int
     end_tick: int
-    source: str  # "guitar", "lead:<stem>", "groove"
+    source: str  # "guitar", "lead:<stem>", "hybrid:<stem>", "groove"
 
 
 # ---------------------------------------------------------------- Quellenwahl
@@ -65,6 +68,10 @@ def plan_sources(features: dict[str, SourceFeatures], mix_rms: np.ndarray, grid:
                  genre: str | None, separated: bool, end_tick: int) -> list[SectionPlan]:
     win = 2 * grid.bar_ticks
     guitar_th = 0.16 + genre_bias(genre)
+
+    def beat_frac(t: float) -> float:
+        return grid.sec_to_tick(t + grid.pad) / RESOLUTION % 1.0
+
     plans: list[SectionPlan] = []
     for start in range(0, end_tick, win):
         end = start + win
@@ -82,21 +89,31 @@ def plan_sources(features: dict[str, SourceFeatures], mix_rms: np.ndarray, grid:
             f = features.get(name)
             return 0.0 if f is None else activity(f.rms, mix_rms, max(0.0, t0), t1)
 
-        if not separated:
-            src = "groove" if mode == GROOVE or count("harmonic") < 2 else "lead:harmonic"
-            plans.append(SectionPlan(start, end, src))
-            continue
+        def rhythmic(name):
+            f = features.get(name)
+            return 0.0 if f is None else rhythm_score(f.onsets, beat_frac, max(0.0, t0), t1)
 
-        leads = sorted((s for s in ("other", "piano", "vocals") if s in features), key=act, reverse=True)
-        best_lead = next((s for s in leads if act(s) >= 0.18 and count(s) >= 3), None)
+        def tonal(name):
+            # klare Anschläge im Takt -> direkt; sonst Rhythmus von Drums/Bass, Töne von dieser Spur
+            return name if rhythmic(name) >= RHYTHM_OK else f"hybrid:{name}"
+
         if mode == GROOVE:
             src = "groove"
+        elif not separated:
+            if count("harmonic") < 2:
+                src = "groove"
+            else:
+                src = "lead:harmonic" if rhythmic("harmonic") >= RHYTHM_OK else "hybrid:harmonic"
         elif act("guitar") >= (0.10 if mode == GUITAR else guitar_th) and count("guitar") >= 2:
-            src = "guitar"
-        elif best_lead is not None:
-            src = f"lead:{best_lead}"
+            src = tonal("guitar")
         else:
-            src = "groove"
+            leads = sorted((s for s in ("other", "piano", "vocals") if s in features), key=act, reverse=True)
+            best_lead = next((s for s in leads if act(s) >= 0.18 and count(s) >= 3), None)
+            if best_lead is None:
+                src = "groove"
+            else:
+                t = tonal(best_lead)
+                src = t if t.startswith("hybrid:") else f"lead:{best_lead}"
         plans.append(SectionPlan(start, end, src))
 
     # Glätten: einzelne abweichende Abschnitte an Nachbarn angleichen (kein ständiges Hin und Her)
@@ -113,14 +130,22 @@ TRIPLET = ((0.0, 1), (1 / 3, 4), (2 / 3, 4))
 
 
 def detect_triplet_feel(times: list[float], grid: ChartGrid) -> bool:
+    """Swing/Triolen nur, wenn Anschläge klar häufiger auf 1/3 und 2/3 als auf 1/4, 1/2, 3/4 liegen.
+
+    Verglichen wird die Dichte je Position, sonst gewinnen Triolen bei zufällig verteilten
+    Anschlägen (zwei breite Fenster gegen eines).
+    """
+    w = 0.05
     straight = triplet = 0
     for t in times:
         frac = grid.sec_to_tick(t) / RESOLUTION % 1.0
-        if min(abs(frac - 0.5), 1) < 0.06:
+        if min(abs(frac - x) for x in (0.25, 0.5, 0.75)) < w:
             straight += 1
-        if min(abs(frac - 1 / 3), abs(frac - 2 / 3)) < 0.06:
+        if min(abs(frac - x) for x in (1 / 3, 2 / 3)) < w:
             triplet += 1
-    return triplet > 12 and triplet > 1.5 * straight
+    per_straight = straight / 3
+    per_triplet = triplet / 2
+    return triplet >= 16 and per_triplet > 2.0 * per_straight
 
 
 def snap(t: float, grid: ChartGrid, triplet: bool) -> tuple[int, int] | None:
@@ -170,6 +195,26 @@ def build_candidates(features: dict[str, SourceFeatures], plans: list[SectionPla
             for o in f.onsets:
                 if t0 <= o.time < t1:
                     raw.append((o.time, o, "groove"))
+        elif plan.source.startswith("hybrid:"):
+            # Rhythmus aus Bass-Drum, Snare und Bass – Tonhöhe/Akkord aus der gewählten Spur
+            tone_src = features.get(plan.source.split(":", 1)[1])
+            if tone_src is None:
+                continue
+            rhythm: list[Onset] = []
+            for rname, kinds in ((drum_name, ("kick", "snare")), ("bass", None)):
+                rf = features.get(rname)
+                if rf is not None:
+                    rhythm += [o for o in rf.onsets if t0 <= o.time < t1 and (kinds is None or o.kind in kinds)]
+            rhythm.sort(key=lambda o: o.time)
+            for i, o in enumerate(rhythm):
+                tone = tone_src.tone_at(o.time)
+                if tone is None:
+                    continue  # die Spur klingt hier nicht
+                nxt = rhythm[i + 1].time if i + 1 < len(rhythm) else o.time + 2.0
+                pitch, chord = tone
+                raw.append((o.time, Onset(time=o.time, strength=o.strength, raw=o.raw, pitch=pitch, chord=chord,
+                                          duration=tone_src.duration_at(o.time, max(nxt, o.time + 0.5)),
+                                          source=tone_src.name, kind=o.kind or "bass"), "hybrid"))
         else:
             name = plan.source.split(":", 1)[1] if ":" in plan.source else plan.source
             f = features.get(name)
@@ -193,6 +238,9 @@ def build_candidates(features: dict[str, SourceFeatures], plans: list[SectionPla
             pitch = _groove_pitch(features, t, o.kind)
         else:
             pitch = o.pitch
+        if src in ("groove", "hybrid") and level == 3:
+            # Sechzehntel aus Schlagzeug/Bass (Ghost-Notes, Doppel-Bass) sind selten Gitarrenrhythmus
+            strength *= 0.6
         cand = Candidate(tick=tick, time=grid.tick_to_sec(tick), level=level, strength=float(strength),
                          pitch=pitch, chord=o.chord, duration=o.duration, source=src, kind=o.kind)
         old = by_tick.get(tick)
@@ -267,4 +315,7 @@ def select(cands: list[Candidate], rules: DifficultyRules) -> list[Candidate]:
             continue
         times.insert(i, c.time)
         chosen.append(c)
+    # Dichte begrenzen: nur die wichtigsten Noten (chosen ist nach Priorität sortiert)
+    if rules.density < 1.0:
+        chosen = chosen[: max(1, int(round(rules.density * len(cands))))]
     return sorted(chosen, key=lambda c: c.tick)

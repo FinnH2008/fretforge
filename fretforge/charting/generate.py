@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -13,7 +13,7 @@ from .events import AUTO, Candidate, build_candidates, expert_filter, plan_sourc
 from .finish import apply_star_power, difficulty_rating, make_notes, star_power_ranges, validate
 from .grid import ChartGrid
 from .model import Instrument, Song, Track
-from .rules import ORDER, RULES
+from .rules import CHORD_SHARE, ORDER, RULES
 
 
 @dataclass
@@ -44,6 +44,17 @@ def _repair(notes, rules, grid, instrument):
     return notes
 
 
+def _chord_budget(cands: list[Candidate], share: float) -> list[Candidate]:
+    """Nur die deutlichsten Akkorde bleiben Akkorde – sonst wird jede verzerrte Gitarre zum Dauer-Barré.
+
+    Höchstens `share` aller Noten werden Akkorde, nie auf Sechzehnteln oder Triolen.
+    """
+    eligible = sorted((i for i, c in enumerate(cands) if c.chord >= 0.5 and c.level <= 2),
+                      key=lambda i: (-cands[i].chord, -cands[i].strength))
+    keep = set(eligible[: int(share * len(cands))])
+    return [c if i in keep else (replace(c, chord=0.0) if c.chord else c) for i, c in enumerate(cands)]
+
+
 def generate_song(features: dict[str, SourceFeatures], mix_rms: np.ndarray, grid: ChartGrid, *,
                   mode: str = AUTO, genre: str | None = None, separated: bool = True, duration: float,
                   instruments: tuple[Instrument, ...] = (Instrument.GHL, Instrument.FIVE)) -> tuple[Song, ChartReport]:
@@ -52,9 +63,10 @@ def generate_song(features: dict[str, SourceFeatures], mix_rms: np.ndarray, grid
     cands, triplet = build_candidates(features, plans, grid, separated)
 
     expert: list[Candidate] = select(expert_filter(cands), RULES["Expert"])
+    expert = _chord_budget(expert, CHORD_SHARE["Expert"])
     per_diff: dict[str, list[Candidate]] = {"Expert": expert}
     for name in ORDER[1:]:
-        per_diff[name] = select(expert, RULES[name])
+        per_diff[name] = _chord_budget(select(expert, RULES[name]), CHORD_SHARE[name])
 
     song = Song(tempo=grid.tempo, end_tick=end_tick)
     src_count = Counter(p.source.split(":")[0] for p in plans)

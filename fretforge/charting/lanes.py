@@ -207,8 +207,9 @@ def ghl_adapt(cands: list[Candidate], expert_lanes: dict[int, tuple[str, ...]],
             if "B" not in rules.ghl_rows:
                 parsed = [("W", col) for _, col in parsed]
             parsed = sorted(set(parsed), key=lambda rc: (rc[1], rc[0] != "W"))
-            if len(parsed) > rules.max_chord:
-                parsed = parsed[: rules.max_chord]
+            limit = rules.max_chord if c.chord >= 0.5 else 1  # Akkord-Budget dieser Stufe
+            if len(parsed) > limit:
+                parsed = parsed[:limit]
             col = parsed[0][1]
             # schnelle Folgen: keine weiten Sprünge
             if prev_col is not None and c.time - prev_time < rules.fast_gap and abs(col - prev_col) > rules.max_jump_fast:
@@ -255,8 +256,9 @@ def five_adapt(cands: list[Candidate], expert_lanes: dict[int, tuple[str, ...]],
         idxs = sorted(FIVE.index(x) for x in expert_lanes[c.tick])
         if allowed < 5:
             idxs = sorted({int(round(i * (allowed - 1) / 4)) for i in idxs})
-        if len(idxs) > rules.max_chord:
-            idxs = idxs[: rules.max_chord]
+        limit = rules.max_chord if c.chord >= 0.5 else 1  # Akkord-Budget dieser Stufe
+        if len(idxs) > limit:
+            idxs = idxs[:limit]
         if len(idxs) == 2 and idxs[1] - idxs[0] > 2:
             idxs = [idxs[0], idxs[0] + 2]
         base = idxs[0]

@@ -24,7 +24,7 @@ def make_notes(cands: list[Candidate], lanes: list[tuple[str, ...]], rules: Diff
                 gap_ticks = max(SIXTEENTH, grid.sec_to_tick(nxt.time) - grid.sec_to_tick(nxt.time - 0.15))
                 end_tick = min(end_tick, nxt.tick - gap_ticks)
             length = int((end_tick - c.tick) // SIXTEENTH * SIXTEENTH)
-            if length >= RESOLUTION // 2:
+            if length >= rules.sustain_min_beats * RESOLUTION:
                 sustain = length
         notes.append(Note(tick=c.tick, lanes=ln, sustain=sustain))
     return notes

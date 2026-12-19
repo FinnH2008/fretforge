@@ -37,6 +37,34 @@ class SourceFeatures:
     onsets: list[Onset]
     rms: np.ndarray  # Lautheit je Frame (HOP), linear
     present: float  # Anteil des Songs, in dem die Spur hörbar ist
+    cqt: np.ndarray | None = None  # Betragsspektrum (CQT_BINS x Frames, CQT_HOP), nur tonale Spuren
+    sal: np.ndarray | None = None  # Grundton-Salienz (gleiche Form)
+
+    def _frames(self, t: float, length: float = 0.09) -> tuple[int, int]:
+        c0 = int((t + 0.03) * CQT_FPS)
+        return c0, max(c0 + 1, int((t + 0.03 + length) * CQT_FPS))
+
+    def tone_at(self, t: float) -> tuple[float, float] | None:
+        """(Tonhöhe, Akkord-Anteil) dieser Spur zum Zeitpunkt t – auch ohne eigenen Anschlag dort."""
+        if self.cqt is None or self.sal is None:
+            return None
+        c0, c1 = self._frames(t)
+        if c0 >= self.cqt.shape[1]:
+            return None
+        f = min(len(self.rms) - 1, int((t + 0.05) * FPS))
+        if self.rms[f] < 0.05 * (np.percentile(self.rms, 98) + 1e-9):
+            return None  # Spur schweigt hier
+        return _pitch_chord(self.sal, self.cqt, c0, c1)[:2]
+
+    def duration_at(self, t: float, until: float) -> float:
+        """Wie lange klingt der Ton ab t (höchstens bis `until`)?"""
+        if self.cqt is None or self.sal is None:
+            return 0.0
+        c0, c1 = self._frames(t)
+        if c0 >= self.cqt.shape[1]:
+            return 0.0
+        root = _pitch_chord(self.sal, self.cqt, c0, c1)[2]
+        return _ring_time(self.cqt, root, c0, c1, until)
 
 
 def _rms(y: np.ndarray) -> np.ndarray:
@@ -97,19 +125,42 @@ def pick_onsets(env: np.ndarray, delta: float = 0.06, wait_s: float = 0.045) -> 
     return frames
 
 
+def _pitch_chord(sal: np.ndarray, cqt: np.ndarray, c0: int, c1: int) -> tuple[float, float, int]:
+    s = sal[:, c0:c1].mean(axis=1)
+    root = int(np.argmax(s[: CQT_BINS - 24]))
+    # Akkord: Energie auf weiteren Grundtönen innerhalb einer Oktave um den Grundton.
+    # (Oberton-Positionen liegen alle >= 12 Halbtöne darüber und stören hier nicht.)
+    lin = cqt[:, c0:c1].mean(axis=1)
+    near = [j for j in range(root - 10, root + 11) if abs(j - root) >= 2 and 0 <= j < len(lin)]
+    second = float(lin[near].max()) if near else 0.0
+    chord = float(np.clip((second / (lin[root] + 1e-9) - 0.3) / 0.4, 0, 1))
+    return float(28 + root), chord, root
+
+
+def _ring_time(cqt: np.ndarray, root: int, c0: int, c1: int, until: float) -> float:
+    """Dauer, bis die Energie des Grundtons (inkl. Oktave) unter 30 % des Anschlags fällt."""
+    band = cqt[max(0, root - 1): root + 2].sum(axis=0) + cqt[root + 11: root + 14].sum(axis=0)
+    peak = band[c0:c1].max() if c1 > c0 else band[c0]
+    end_f = min(int(until * CQT_FPS), band.shape[0])
+    seg = band[c0:end_f]
+    below = np.nonzero(seg < 0.3 * peak)[0]
+    dur_frames = below[0] if below.size else len(seg)
+    t0 = c0 / CQT_FPS - 0.03
+    return float(max(0.0, min(dur_frames / CQT_FPS + 0.03, until - t0)))
+
+
 def analyze_pitched(name: str, y: np.ndarray, fmin: float = 60, fmax: float = 5000) -> SourceFeatures:
     rms = _rms(y)
     present = float(np.mean(rms > 0.08 * (np.percentile(rms, 98) + 1e-9)))
     env = onset_envelope(y, fmin=fmin, fmax=fmax)
     frames = pick_onsets(env)
-    if len(frames) == 0:
-        return SourceFeatures(name, [], rms, present)
-
     cqt = np.abs(librosa.cqt(y, sr=SAMPLE_RATE, hop_length=CQT_HOP, fmin=CQT_FMIN, n_bins=CQT_BINS,
                              bins_per_octave=12))
     cqt_db = librosa.amplitude_to_db(cqt, ref=np.max)
     sal = _pitch_salience(np.maximum(cqt_db, -60))
     rms_ref = np.percentile(rms, 98) + 1e-9
+    if len(frames) == 0:
+        return SourceFeatures(name, [], rms, present, cqt=cqt.astype(np.float32), sal=sal.astype(np.float32))
 
     times, rise = refine_times(y, librosa.frames_to_time(frames, sr=SAMPLE_RATE, hop_length=HOP) - ONSET_LATENCY)
     env_n = env / (np.percentile(env, 99.5) + 1e-9)
@@ -127,27 +178,12 @@ def analyze_pitched(name: str, y: np.ndarray, fmin: float = 60, fmax: float = 50
         c1 = max(c0 + 1, int((t + 0.12) * CQT_FPS))
         if c0 >= sal.shape[1]:
             continue
-        s = sal[:, c0:c1].mean(axis=1)
-        root = int(np.argmax(s[: CQT_BINS - 24]))
-        pitch = 28 + root
-        # Akkord: Energie auf weiteren Grundtönen innerhalb einer Oktave um den Grundton.
-        # (Oberton-Positionen liegen alle >= 12 Halbtöne darüber und stören hier nicht.)
-        lin = cqt[:, c0:c1].mean(axis=1)
-        near = [j for j in range(root - 10, root + 11) if abs(j - root) >= 2 and 0 <= j < len(lin)]
-        second = float(lin[near].max()) if near else 0.0
-        chord = float(np.clip((second / (lin[root] + 1e-9) - 0.3) / 0.4, 0, 1))
-        # Dauer: wie lange bleibt die Energie des Grundtons über 30 % des Anschlags
-        band = cqt[max(0, root - 1): root + 2].sum(axis=0) + cqt[root + 11: root + 14].sum(axis=0)
-        peak = band[c0:c1].max() if c1 > c0 else band[c0]
+        pitch, chord, root = _pitch_chord(sal, cqt, c0, c1)
         nxt = times[i + 1] if i + 1 < len(times) else t + 4.0
-        end_f = min(int(nxt * CQT_FPS), band.shape[0])
-        seg = band[c0:end_f]
-        below = np.nonzero(seg < 0.3 * peak)[0]
-        dur_frames = below[0] if below.size else len(seg)
-        duration = float(min(dur_frames / CQT_FPS + 0.03, nxt - t))
+        duration = _ring_time(cqt, root, c0, c1, nxt)
         onsets.append(Onset(time=float(t), strength=float(loc[i]), raw=float(raw[i]), pitch=float(pitch),
                             chord=chord, duration=duration, source=name))
-    return SourceFeatures(name, onsets, rms, present)
+    return SourceFeatures(name, onsets, rms, present, cqt=cqt.astype(np.float32), sal=sal.astype(np.float32))
 
 
 def analyze_drums(name: str, y: np.ndarray) -> SourceFeatures:
@@ -184,3 +220,23 @@ def activity(rms: np.ndarray, mix_rms: np.ndarray, t0: float, t1: float) -> floa
 
 def smooth_max(x: np.ndarray, size: int) -> np.ndarray:
     return uniform_filter1d(maximum_filter1d(x, size), size)
+
+
+def rhythm_score(onsets: list[Onset], to_beat_frac, t0: float, t1: float) -> float:
+    """Wie deutlich liegen die Anschläge einer Spur im Zeitfenster auf Beats/Achteln?
+
+    1.0 = zufällig verteilt, > 1.6 = klar rhythmisch. `to_beat_frac(t)` liefert die Position im Beat (0..1).
+    """
+    sel = [o for o in onsets if t0 <= o.time < t1]
+    if len(sel) < 4:
+        return 0.0
+    w_total = w_on = 0.0
+    for o in sel:
+        frac = to_beat_frac(o.time)
+        d = abs(((frac * 2) + 0.5) % 1 - 0.5) / 2  # Abstand zur nächsten Achtel in Beats
+        w = 0.3 + o.raw
+        w_total += w
+        if d < 0.06:
+            w_on += w
+    chance = 0.24
+    return (w_on / w_total) / chance

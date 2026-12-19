@@ -112,6 +112,33 @@ def _segment_fit(beats: np.ndarray, tol: float = 0.022) -> np.ndarray:
     return fitted
 
 
+def _smooth_fit(beats: np.ndarray, window: int = 17) -> np.ndarray:
+    """Für frei gespielte Songs (ohne Klick): Tempo driftet langsam. Beat-Zeiten glätten
+    (lokale quadratische Regression), damit Tracker-Zittern verschwindet, die Drift aber bleibt."""
+    from scipy.signal import savgol_filter
+
+    if len(beats) < window + 2:
+        return beats.copy()
+    k = np.arange(len(beats))
+    # erst grob linear, dann Rest glätten -> stabil auch am Rand
+    coef = np.polyfit(k, beats, 1)
+    rest = beats - np.polyval(coef, k)
+    smooth = np.polyval(coef, k) + savgol_filter(rest, window, 2, mode="interp")
+    for i in range(1, len(smooth)):
+        if smooth[i] <= smooth[i - 1] + 0.1:
+            smooth[i] = smooth[i - 1] + 0.1
+    return smooth
+
+
+def fit_beats(beats: np.ndarray) -> np.ndarray:
+    """Konstantes Tempo bleibt exakt konstant (Studio/Klick), driftendes Tempo wird geglättet (Live-Band)."""
+    pieces = _segment_fit(beats)
+    seg_count = int(np.sum(np.abs(np.diff(np.diff(pieces))) > 1e-6))
+    if seg_count <= max(3, len(beats) // 48):
+        return pieces
+    return _smooth_fit(beats)
+
+
 def _extend(beats: np.ndarray, duration: float) -> np.ndarray:
     """Raster bis Liedanfang (0 s) und über das Liedende hinaus fortsetzen."""
     beats = list(beats)
@@ -199,7 +226,7 @@ def detect_beats(stems: Stems) -> BeatGrid:
     if len(raw) < 8:  # kein erkennbarer Puls: festes Raster mit geschätztem Tempo
         period = 60.0 / tempo
         raw = np.arange(0.0, duration, period)
-    fitted = _segment_fit(raw)
+    fitted = fit_beats(raw)
     beats = _extend(fitted, duration)
 
     # Konfidenz: Anteil Onset-Energie nahe der Beats
