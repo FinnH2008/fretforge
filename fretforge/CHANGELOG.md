@@ -1,5 +1,8 @@
 # Änderungen
 
+## Neues Logo
+- Plektrum mit dem 6-Tasten-Griffbrett als App-Symbol, Favicon und Logo in der Kopfzeile.
+
 ## Neu: Build-Nummer, Fehlerberichte, Changelog und Updates
 - Konsole und App zeigen jetzt die Build-Nummer. Oben rechts in der App öffnet "Info" Version, Neuigkeiten und Protokoll.
 - Fehlerberichte lassen sich einblenden, kopieren und als Datei speichern. Persönliche Pfade werden entfernt.

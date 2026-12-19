@@ -72,7 +72,8 @@ body.busy .floor { animation-duration: 1.2s; }
   padding: 22px clamp(16px, 4vw, 48px);
 }
 .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--ink); }
-.logo { display: grid; grid-template-columns: repeat(3, 12px); gap: 3px; transform: skewX(-10deg); }
+.logo { width: 40px; height: 40px; display: block; filter: drop-shadow(0 4px 14px rgba(255, 43, 214, .45)); transition: transform .25s var(--ease); }
+.brand:hover .logo { transform: rotate(-6deg) scale(1.06); }
 .k { display: block; width: 12px; height: 12px; border-radius: 3px; }
 .k.b { background: #15111f; box-shadow: inset 0 0 0 1.5px #e9e3ff; }
 .k.w { background: #f4f0ff; box-shadow: 0 0 8px rgba(255, 255, 255, .35); }

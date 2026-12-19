@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d1236"/><stop offset="1" stop-color="#09050f"/></linearGradient>
+    <radialGradient id="glow" cx=".5" cy=".92" r=".7"><stop offset="0" stop-color="#ff7a1a" stop-opacity=".55"/><stop offset=".55" stop-color="#ff2bd6" stop-opacity=".18"/><stop offset="1" stop-color="#ff2bd6" stop-opacity="0"/></radialGradient>
+    <linearGradient id="pick" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff2bd6"/><stop offset=".62" stop-color="#ff5a6e"/><stop offset="1" stop-color="#ffb02e"/></linearGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="7"/></filter>
+  </defs>
+  <rect width="256" height="256" rx="58" fill="url(#tile)"/>
+  <rect width="256" height="256" rx="58" fill="url(#glow)"/>
+  <rect x="3" y="3" width="250" height="250" rx="55" fill="none" stroke="#ffffff" stroke-opacity=".12" stroke-width="2"/>
+  <!-- Funken -->
+  <g stroke="#ffd36b" stroke-linecap="round" stroke-width="6">
+    <path d="M205 40 L219 24"/><path d="M222 62 L240 56"/><path d="M188 28 L190 12"/>
+  </g>
+  <!-- Plektrum -->
+  <path id="p" d="M128 36 C190 36 220 70 214 112 C208 160 160 212 128 226 C96 212 48 160 42 112 C36 70 66 36 128 36Z"
+        fill="#ff2bd6" opacity=".55" filter="url(#soft)"/>
+  <path d="M128 36 C190 36 220 70 214 112 C208 160 160 212 128 226 C96 212 48 160 42 112 C36 70 66 36 128 36Z" fill="url(#pick)"/>
+  <path d="M128 46 C183 46 208 76 203 112 C198 154 156 200 128 214 C100 200 58 154 53 112 C48 76 73 46 128 46Z" fill="none" stroke="#fff" stroke-opacity=".28" stroke-width="3"/>
+  <!-- 3 x 2 Griffbrett: schwarze Reihe oben, weiße unten, eine Taste leuchtet -->
+  <g transform="translate(128 118) skewX(-10) translate(-128 -118)">
+    <g fill="#15101f" stroke="#f4f0ff" stroke-width="4">
+      <rect x="74" y="84" width="30" height="30" rx="8"/><rect x="113" y="84" width="30" height="30" rx="8"/><rect x="152" y="84" width="30" height="30" rx="8"/>
+    </g>
+    <g fill="#f4f0ff">
+      <rect x="74" y="124" width="30" height="30" rx="8"/><rect x="113" y="124" width="30" height="30" rx="8"/>
+    </g>
+    <rect x="152" y="124" width="30" height="30" rx="8" fill="#c8ff3d" stroke="#fff" stroke-width="3"/>
+  </g>
+</svg>
