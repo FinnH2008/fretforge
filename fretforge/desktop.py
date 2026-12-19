@@ -128,21 +128,24 @@ def run_files(files: list[str]) -> int:
         except Exception as e:  # weiter mit dem nächsten Song
             print(f"  Fehler bei {f}: {e}")
             code = 1
-    if getattr(sys, "frozen", False) and os.name == "nt":
-        input("\n  Fertig. Enter drücken zum Schließen …")
+    if getattr(sys, "frozen", False) and os.name == "nt" and sys.stdin and sys.stdin.isatty():
+        try:
+            input("\n  Fertig. Enter drücken zum Schließen …")
+        except EOFError:
+            pass
     return code
 
 
 def main() -> None:
     args = [a for a in sys.argv[1:] if not a.startswith("-psn_")]
-    files = [a for a in args if Path(a).is_file()]
-    if files:
-        sys.exit(run_files(files))
     if args and args[0] in ("serve", "--cli"):
         from .cli import main as cli_main
 
         _prepare_env()
         sys.exit(cli_main(args[1:] if args[0] == "--cli" else args) or 0)
+    files = [a for a in args if Path(a).is_file()]
+    if files:
+        sys.exit(run_files(files))
     run_app()
 
 
