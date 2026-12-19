@@ -128,6 +128,8 @@
         </div>
         <div class="pass-card">
           <div class="pass-head"><span>Backstage-Pass</span><span class="lyr" id="lyrics-chip">♪ Text</span></div>
+          <button class="mb-open" id="mb-open" type="button" title="In MusicBrainz nach dem richtigen Song suchen">
+            🔍 Falscher Song? Selbst suchen</button>
           <label class="field"><span>Titel</span><input id="m-title" autocomplete="off"></label>
           <label class="field"><span>Interpret</span><input id="m-artist" autocomplete="off"></label>
           <div class="row2">
@@ -210,6 +212,24 @@
 
   <audio id="audio-main" preload="auto"></audio>
   <audio id="audio-gtr" preload="auto"></audio>
+  <dialog class="mb-dialog" id="mb-dialog">
+    <form class="mb-form" id="mb-form" method="dialog">
+      <div class="mb-head">
+        <div>
+          <div class="mb-kicker">MusicBrainz</div>
+          <h3>Richtigen Song wählen</h3>
+        </div>
+        <button class="mb-close" id="mb-close" type="button" aria-label="Schließen">✕</button>
+      </div>
+      <div class="mb-fields">
+        <label class="field"><span>Interpret</span><input id="mb-artist" autocomplete="off"></label>
+        <label class="field"><span>Titel</span><input id="mb-title" autocomplete="off"></label>
+        <button class="btn" id="mb-go" type="submit">Suchen</button>
+      </div>
+      <div class="mb-hint" id="mb-hint">Danach werden Infos, Cover und Songtext neu geholt und der Chart neu gebaut.</div>
+      <ul class="mb-results" id="mb-results"></ul>
+    </form>
+  </dialog>
   <script src="app.js"></script>
 </body>
 </html>

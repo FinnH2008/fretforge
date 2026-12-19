@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import httpx
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -235,6 +236,88 @@ class RebuildRequest(BaseModel):
     split_guitar_audio: bool | None = None
     include_video: bool | None = None
     refetch_lyrics: bool = False
+
+
+_MB_LOCK = threading.Lock()
+_MB: MusicBrainz | None = None
+
+
+def _mb() -> MusicBrainz:
+    global _MB
+    if _MB is None:
+        _MB = MusicBrainz()
+    return _MB
+
+
+@app.get("/api/jobs/{jid}/musicbrainz")
+def musicbrainz_search(jid: str, title: str = "", artist: str = "", q: str = ""):
+    """Manuelle Suche: Trefferliste, aus der man den richtigen Song auswählt."""
+    job = _job(jid)
+    if OFFLINE:
+        raise HTTPException(503, "Offline-Modus: keine Online-Suche")
+    if not (title or artist or q):
+        title, artist = job.meta.title, job.meta.artist
+    try:
+        with _MB_LOCK:
+            hits = _mb().candidates(query=q, title=title.strip(), artist=artist.strip())
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, f"MusicBrainz nicht erreichbar: {exc}") from exc
+    dur = job.analysis.duration if job.analysis else None
+    for h in hits:  # passende Länge als Hinweis für die Auswahl
+        h["length_match"] = bool(dur and h.get("length") and abs(h["length"] - dur) <= 6)
+    return {"results": hits, "duration": round(dur) if dur else None}
+
+
+class IdentifyRequest(BaseModel):
+    recording_id: str = ""
+    release_id: str = ""
+    release_group_id: str = ""
+    title: str
+    artist: str
+    album: str = ""
+    year: str = ""
+
+
+@app.post("/api/jobs/{jid}/identify")
+def identify(jid: str, req: IdentifyRequest):
+    """Gewählten Treffer übernehmen: Infos, Genre, Cover und Songtext neu holen, dann neu bauen."""
+    job = _job(jid)
+    if job.analysis is None or job.stage in ("analyzing", "queued", "metadata"):
+        raise HTTPException(409, "Analyse läuft noch")
+
+    def run():
+        try:
+            job.meta.title, job.meta.artist = req.title.strip(), req.artist.strip()
+            job.meta.album, job.meta.year = req.album.strip(), req.year.strip()
+            _set(job, progress=0.1, message="Genre wird gesucht …")
+            try:
+                with _MB_LOCK:
+                    genre = _mb().genre(req.recording_id, req.release_group_id)
+                if genre:
+                    job.meta.genre = genre
+            except Exception as exc:
+                log.warning("Genre-Suche fehlgeschlagen: %s", exc)
+            if req.release_id or req.release_group_id:
+                _set(job, progress=0.3, message="Cover wird geladen …")
+                try:
+                    raw = _mb().cover(req.release_id, req.release_group_id)
+                    out = job.dir / "cover.jpg"
+                    if raw and aio.normalize_image(raw, out):
+                        job.meta.cover_jpg = out.read_bytes()
+                except Exception as exc:
+                    log.warning("Cover fehlgeschlagen: %s", exc)
+            _set(job, progress=0.55, message="Songtext wird gesucht …")
+            job.meta.lyrics = None
+            _fetch_lyrics(job)
+            _build(job)
+        except Exception as exc:
+            log.exception("Übernehmen fehlgeschlagen")
+            _set(job, "error", message="Fehler")
+            job.error = str(exc)
+
+    _set(job, "building", 0.0, "Treffer wird übernommen …")
+    BUILDER.submit(run)
+    return _job_json(job)
 
 
 @app.post("/api/jobs/{jid}/rebuild")

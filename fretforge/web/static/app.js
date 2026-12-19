@@ -403,6 +403,83 @@
     }
   }
 
+  // ------------------------------------------------------------------ Manuelle MusicBrainz-Suche
+  const mbDialog = $("#mb-dialog");
+  $("#mb-open").addEventListener("click", () => {
+    if (!state.jobId) return;
+    $("#mb-artist").value = $("#m-artist").value;
+    $("#mb-title").value = $("#m-title").value;
+    $("#mb-results").innerHTML = "";
+    $("#mb-hint").textContent = "Danach werden Infos, Cover und Songtext neu geholt und der Chart neu gebaut.";
+    mbDialog.showModal();
+    mbSearch();
+  });
+  $("#mb-close").addEventListener("click", () => mbDialog.close());
+  mbDialog.addEventListener("click", (e) => { if (e.target === mbDialog) mbDialog.close(); });
+  $("#mb-form").addEventListener("submit", (e) => { e.preventDefault(); mbSearch(); });
+
+  let mbSeq = 0;
+  async function mbSearch() {
+    const seq = ++mbSeq;
+    const list = $("#mb-results");
+    list.innerHTML = `<li class="mb-wait"><span class="spin"></span> Suche läuft …</li>`;
+    const qs = new URLSearchParams({ artist: $("#mb-artist").value.trim(), title: $("#mb-title").value.trim() });
+    try {
+      const res = await api(`/api/jobs/${state.jobId}/musicbrainz?${qs}`);
+      if (seq !== mbSeq) return;
+      list.innerHTML = "";
+      if (!res.results.length) {
+        list.innerHTML = `<li class="mb-wait">Nichts gefunden. Schreibweise prüfen oder nur den Titel eingeben.</li>`;
+        return;
+      }
+      for (const r of res.results) {
+        const li = document.createElement("li");
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "mb-hit" + (r.length_match ? " match" : "");
+        const thumb = r.release_id ? `https://coverartarchive.org/release/${r.release_id}/front-250` : "";
+        const meta = [r.album, r.year, r.type, r.country].filter(Boolean).map(esc).join(" · ");
+        b.innerHTML = `
+          <span class="mb-thumb">${thumb ? `<img loading="lazy" alt="" src="${thumb}" onerror="this.remove()">` : ""}</span>
+          <span class="mb-text"><b>${esc(r.title)}</b><span>${esc(r.artist)}</span><small>${meta}</small></span>
+          <span class="mb-len">${r.length ? fmt(r.length) : ""}${r.length_match ? "<em>passt</em>" : ""}</span>`;
+        b.addEventListener("click", () => mbPick(r));
+        li.appendChild(b);
+        list.appendChild(li);
+      }
+    } catch (err) {
+      if (seq === mbSeq) list.innerHTML = `<li class="mb-wait">${esc(err.message)}</li>`;
+    }
+  }
+
+  async function mbPick(r) {
+    mbDialog.close();
+    for (const [k, v] of Object.entries({ title: r.title, artist: r.artist, album: r.album, year: r.year })) {
+      $(`#m-${k}`).value = v || "";
+    }
+    $("#rebuild").hidden = true;
+    $("#download").classList.add("busy");
+    $("#dl-sub").textContent = "Treffer wird übernommen … 0 %";
+    $("#dl-progress").style.width = "0%";
+    stop();
+    try {
+      await api(`/api/jobs/${state.jobId}/identify`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          recording_id: r.recording_id, release_id: r.release_id, release_group_id: r.release_group_id,
+          title: r.title, artist: r.artist, album: r.album || "", year: r.year || "",
+        }),
+      });
+      state.dirty = false;
+      state.refetchLyrics = false;
+      toast("Übernommen – Cover und Songtext werden neu geholt.");
+      startPolling();
+    } catch (err) {
+      toast(err.message);
+      $("#download").classList.remove("busy");
+    }
+  }
+
   async function uploadCover(file) {
     if (!state.jobId) return;
     const fd = new FormData();

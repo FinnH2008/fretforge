@@ -65,6 +65,26 @@ def _sim(a: str, b: str) -> float:
     return SequenceMatcher(None, a.lower().strip(), b.lower().strip()).ratio()
 
 
+def _rel_rank(rel: dict):
+    """Originalalbum bevorzugen: offizielle Alben, keine Compilations/Live, frühestes Jahr."""
+    rg = rel.get("release-group", {})
+    prim = rg.get("primary-type") or ""
+    sec = rg.get("secondary-types") or []
+    y = (rel.get("date") or "")[:4]
+    year = int(y) if y.isdigit() else 9999
+    quality = ((rel.get("status") == "Official") * 2 + (prim == "Album") + (prim == "Single") * 0.5
+               - 2 * ("Compilation" in sec) - 2 * ("Live" in sec))
+    return quality, -year
+
+
+def _artist_of(rec: dict) -> str:
+    return "".join(a.get("name", "") + a.get("joinphrase", "") for a in rec.get("artist-credit", []))
+
+
+def _esc(s: str) -> str:
+    return re.sub(r'([+\-&|!(){}\[\]^"~*?:\\/])', r"\\\1", s)
+
+
 class MusicBrainz:
     def __init__(self, client: httpx.Client | None = None):
         self.client = client or httpx.Client(timeout=20, headers={"User-Agent": USER_AGENT,
@@ -105,17 +125,7 @@ class MusicBrainz:
             # Originalalbum bevorzugen: offizielle Alben, keine Compilations/Live
             releases = rec.get("releases", [])
 
-            def rel_rank(rel):
-                rg = rel.get("release-group", {})
-                prim = rg.get("primary-type") or ""
-                sec = rg.get("secondary-types") or []
-                y = (rel.get("date") or "")[:4]
-                year = int(y) if y.isdigit() else 9999
-                quality = ((rel.get("status") == "Official") * 2 + (prim == "Album") + (prim == "Single") * 0.5
-                           - 2 * ("Compilation" in sec) - 2 * ("Live" in sec))
-                return quality, -year
-
-            rel = max(releases, key=rel_rank) if releases else None
+            rel = max(releases, key=_rel_rank) if releases else None
             alternatives.append({"title": rec.get("title", ""), "artist": artist,
                                  "album": rel.get("title", "") if rel else "", "score": round(score, 3)})
             if best is None or score > best[0]:
@@ -139,6 +149,40 @@ class MusicBrainz:
         except httpx.HTTPError:
             pass
         return out
+
+    def candidates(self, query: str = "", title: str = "", artist: str = "", limit: int = 25) -> list[dict]:
+        """Treffer für die manuelle Suche: je Aufnahme die besten Veröffentlichungen (Album, Single …)."""
+        if not (title or artist) and " - " in query:
+            artist, title = (x.strip() for x in query.split(" - ", 1))
+        if title or artist:
+            q = " AND ".join(f'{k}:"{_esc(v)}"' for k, v in (("recording", title), ("artist", artist)) if v)
+        else:
+            q = query.strip()
+        if not q:
+            return []
+        data = self._get("recording", {"query": q, "limit": limit})
+        out, seen = [], set()
+        for rec in data.get("recordings", []):
+            releases = sorted(rec.get("releases", []), key=_rel_rank, reverse=True)
+            for rel in releases[:3] or [None]:
+                rg = (rel or {}).get("release-group", {})
+                key = (rec.get("title", "").lower(), _artist_of(rec).lower(), (rel or {}).get("title", "").lower(),
+                       ((rel or {}).get("date") or "")[:4])
+                if key in seen:
+                    continue
+                seen.add(key)
+                kind = rg.get("primary-type") or ""
+                sec = rg.get("secondary-types") or []
+                out.append({
+                    "recording_id": rec.get("id", ""), "title": rec.get("title", ""), "artist": _artist_of(rec),
+                    "album": (rel or {}).get("title", ""), "year": ((rel or {}).get("date") or "")[:4],
+                    "release_id": (rel or {}).get("id", ""), "release_group_id": rg.get("id", ""),
+                    "type": " · ".join(x for x in [kind, *sec] if x),
+                    "country": (rel or {}).get("country", "") or "",
+                    "length": round(rec["length"] / 1000) if rec.get("length") else None,
+                    "score": rec.get("score", 0),
+                })
+        return out[:40]
 
     def genre(self, recording_id: str, release_group_id: str) -> str:
         tags: dict[str, int] = {}

@@ -428,3 +428,40 @@ body.playing .play { opacity: 0; pointer-events: none; transform: translate(-50%
 .btn.big { position: relative; overflow: hidden; }
 .btn-progress { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: rgba(255, 255, 255, .28); transition: width .5s var(--ease); pointer-events: none; }
 .btn.big.busy { filter: grayscale(.35) brightness(.85); }
+
+/* Manuelle MusicBrainz-Suche */
+.mb-open { margin: 2px 0 12px; width: 100%; padding: 9px 12px; border-radius: 12px; border: 1px dashed rgba(255, 255, 255, .22);
+  background: rgba(255, 255, 255, .03); color: var(--mute); font: 600 13px var(--text); cursor: pointer; transition: all .2s; }
+.mb-open:hover { color: var(--ink); border-color: var(--magenta); background: rgba(255, 43, 214, .08); }
+.mb-dialog { width: min(720px, 94vw); max-height: 86vh; padding: 0; border: 1px solid var(--line); border-radius: 22px;
+  background: linear-gradient(180deg, #1b1230, #120c22); color: var(--ink); box-shadow: 0 30px 120px rgba(0, 0, 0, .7), 0 0 0 1px rgba(255, 43, 214, .15); }
+.mb-dialog::backdrop { background: rgba(5, 2, 12, .7); backdrop-filter: blur(6px); }
+.mb-dialog[open] { animation: mbIn .28s var(--ease); }
+@keyframes mbIn { from { transform: translateY(14px) scale(.98); opacity: 0; } to { transform: none; opacity: 1; } }
+.mb-form { display: flex; flex-direction: column; max-height: 86vh; padding: 22px 22px 16px; }
+.mb-head { display: flex; justify-content: space-between; align-items: flex-start; }
+.mb-kicker { font: 700 11px var(--display); letter-spacing: .3em; text-transform: uppercase; color: var(--magenta); }
+.mb-head h3 { margin: 4px 0 14px; font: 800 22px var(--display); }
+.mb-close { background: none; border: 0; color: var(--mute); font-size: 18px; cursor: pointer; padding: 4px 8px; }
+.mb-close:hover { color: var(--ink); }
+.mb-fields { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
+.mb-fields .btn { height: 44px; }
+.mb-hint { margin: 10px 2px 8px; font-size: 12px; color: var(--dim); }
+.mb-results { list-style: none; margin: 4px 0 0; padding: 0 4px 0 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.mb-wait { padding: 18px; text-align: center; color: var(--mute); }
+.mb-wait .spin { display: inline-block; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--magenta);
+  border-top-color: transparent; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 6px; }
+.mb-hit { width: 100%; display: grid; grid-template-columns: 52px 1fr auto; gap: 12px; align-items: center; text-align: left;
+  padding: 8px; border-radius: 14px; border: 1px solid var(--line); background: rgba(255, 255, 255, .03); color: var(--ink);
+  cursor: pointer; transition: all .18s; font: inherit; }
+.mb-hit:hover { border-color: var(--magenta); background: rgba(255, 43, 214, .08); transform: translateX(3px); }
+.mb-hit.match { border-color: rgba(190, 255, 80, .35); }
+.mb-thumb { width: 52px; height: 52px; border-radius: 10px; background: linear-gradient(135deg, #2a1f45, #170f2b); overflow: hidden; }
+.mb-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.mb-text { display: flex; flex-direction: column; min-width: 0; }
+.mb-text b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mb-text span { color: var(--mute); font-size: 13px; }
+.mb-text small { color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mb-len { text-align: right; font-variant-numeric: tabular-nums; color: var(--mute); font-size: 13px; display: flex; flex-direction: column; gap: 3px; }
+.mb-len em { font-style: normal; font-size: 11px; color: var(--lime); }
+@media (max-width: 640px) { .mb-fields { grid-template-columns: 1fr; } }
