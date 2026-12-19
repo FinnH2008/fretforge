@@ -1,0 +1,9 @@
+name: Idee oder Wunsch
+description: Neue Funktion oder Verbesserung
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Was soll FretForge können?
+    validations: { required: true }

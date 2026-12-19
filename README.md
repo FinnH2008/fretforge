@@ -1,9 +1,51 @@
-# FretForge
+<p align="center">
+  <img src="fretforge/web/static/logo.svg" width="120" alt="FretForge-Logo">
+</p>
 
-**Song rein. Chart raus.** FretForge macht aus beliebigen Audio- oder Videodateien (MP3, MP4, WAV, FLAC, OGG,
-M4A, MKV …) fertige Clone-Hero-Songs im Einzeldatei-Format **`.sng`**. Darin stecken Chart, Audio, Cover,
-Songtext und Metadaten. Den Schwerpunkt bildet die **6-Bund-Gitarre (Guitar Hero Live)**, 5-Bund-Charts werden
-gleich mit erzeugt.
+<h1 align="center">FretForge</h1>
+<p align="center"><b>Song rein. Chart raus.</b><br>
+Aus jeder Audio- oder Videodatei ein fertiger Clone-Hero-Song: Chart, Audio, Cover, Songtext und Infos in einer <code>.sng</code>.</p>
+
+<p align="center">
+  <a href="https://github.com/FinnH2008/fretforge/actions/workflows/tests.yml"><img src="https://github.com/FinnH2008/fretforge/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/Lizenz-MIT-ff2bd6" alt="MIT-Lizenz"></a>
+  <img src="https://img.shields.io/badge/6--Bund-GHL-b6ff3b" alt="6-Bund GHL">
+  <img src="https://img.shields.io/badge/5--Bund-inklusive-ffb02e" alt="5-Bund">
+</p>
+
+<p align="center">
+  <img src="docs/img/editor.jpg" alt="FretForge: Vorschau der Notenbahn mit Schwierigkeiten, Spielstil und Songinfos" width="860">
+</p>
+
+> **English in short:** FretForge turns any audio or video file into a Clone Hero `.sng` (6-fret GHL and 5-fret charts on
+> four difficulties, audio, cover, synced lyrics, metadata). It separates the guitar with Demucs, follows beat and bar,
+> marks solos and keeps every difficulty within fixed playability rules. Runs locally as a Windows app, in Docker or
+> from Python. The UI and docs are German; issues in English are welcome.
+
+## Was FretForge kann
+
+- **Alles reinziehen:** MP3, MP4, WAV, FLAC, OGG, M4A, MKV … Videos werden zu Audio, das Video kann optional als Hintergrund mit in die `.sng`.
+- **Eine Datei, alles drin:** Chart für **6-Bund (Guitar Hero Live)** und **5-Bund**, je Easy bis Expert, dazu Audio, Gitarrenspur zum Ausblenden, Cover, synchroner Songtext (LRCLIB) und Metadaten (MusicBrainz).
+- **Folgt Takt und Beat:** Tempokarte mit Taktart und „Eins“, auch bei Swing und leicht schwankendem Live-Tempo.
+- **Auch ohne Gitarre spielbar:** Pro Abschnitt wählt FretForge zwischen Gitarre, Lead (Synth, Klavier, Gesang) und Groove aus Schlagzeug und Bass. Pop, Elektro und Hip-Hop funktionieren damit ebenfalls.
+- **Spielbar statt wild:** Feste Regeln je Schwierigkeit, ein Validator prüft jede Spur. Barré-Akkorde (schwarz und weiß zugleich) sind selten und nur auf Expert.
+- **Soli, Star Power, Haltenoten** werden gesetzt.
+- **Vorschau im Browser:** Notenbahn mit Musik, Songinfos und Cover vor dem Export ändern, falschen Song per MusicBrainz-Suche korrigieren.
+- **Läuft lokal:** Deine Musik verlässt den Rechner nicht. Online gehen nur die Abfragen nach Infos, Cover und Songtext raus (abschaltbar).
+
+<p align="center">
+  <img src="docs/img/drop.jpg" alt="Startseite: Song auf die Bühne ziehen" width="420">
+  <img src="docs/img/progress.jpg" alt="Fortschritt mit Prozent und Restzeit" width="420">
+</p>
+
+## Schnellstart
+
+**Windows:** Unter [Releases](https://github.com/FinnH2008/fretforge/releases) die `FretForge-Setup.exe` laden und installieren, dann
+FretForge starten, Song auf die Bühne ziehen, Chart ansehen, **„Auf die Bühne“** klicken und die `.sng` in den
+Clone-Hero-Songordner legen. Mehr dazu unten unter [Starten](#starten).
+
+> Die Charts sind automatisch erzeugt und keine handgemachten Meisterwerke. Sie sind ein guter, spielbarer Start,
+> den man bei Bedarf in einem Chart-Editor (z. B. Moonscraper, `--chart` legt eine `notes.chart` dazu) nachschleifen kann.
 
 ## So funktioniert's
 
@@ -29,7 +71,6 @@ Datei ─► ffmpeg ─► Demucs (Gitarre, Bass, Drums, Gesang, Piano, Rest tre
 | --- | --- |
 | **Automatisch** | Pro Abschnitt wird geschaut, was gerade spielt: Gitarre, wenn sie hörbar ist, sonst das Lead-Instrument, sonst wird zu Schlagzeug & Bass gegroovt. Das Genre (MusicBrainz) verschiebt die Schwelle: Bei Pop/Elektro muss die Gitarre deutlicher sein, bei Rock/Metal reicht weniger. |
 | **Gitarre** | Gitarre bevorzugen, wo immer sie zu hören ist. |
-
 | **Groove** | Im Takt mitspielen: Bass-Drum, Snare und Basslinie bestimmen die Noten. Gut für Pop, Elektro, Hip-Hop. |
 
 **Hybrid:** Bei Wänden aus verzerrten Gitarren (Shoegaze, Grunge, Live-Aufnahmen) liefern die Anschläge der
@@ -84,11 +125,13 @@ Soli gesetzt, weil dann unklar ist, wer gerade spielt. Lieber ein Solo zu wenig 
 
 ### Windows-App
 
-Unter **Releases** liegen `FretForge-Setup.exe` (Installer, ohne Adminrechte) und `FretForge-portable.zip`
+Unter [Releases](https://github.com/FinnH2008/fretforge/releases) liegen `FretForge-Setup.exe` (Installer, ohne Adminrechte) und `FretForge-portable.zip`
 (entpacken, `FretForge.exe` starten). ffmpeg und das Demucs-Modell sind dabei, sonst muss nichts installiert werden.
 
 * **Doppelklick:** FretForge öffnet sich im Browser. Das schwarze Fenster offen lassen, zum Beenden schließen.
 * **Songs auf `FretForge.exe` ziehen:** Die `.sng` landet direkt neben dem Song, ohne Browser.
+* **Updates:** Die App prüft beim Start, ob eine neuere Version im Release liegt, und installiert sie auf Wunsch (Info → Update).
+* Bei Problemen: „Fehlerbericht anzeigen“ oder Info → Protokoll, kopieren und ins Issue einfügen.
 * Die Stem-Trennung läuft auf der CPU: je nach Rechner etwa 1–3 Minuten pro Song.
 * Windows SmartScreen warnt beim ersten Start, weil die EXE nicht signiert ist: „Weitere Informationen“ →
   „Trotzdem ausführen“.
@@ -168,3 +211,24 @@ den User-Agent setzen, so wie MusicBrainz es sich wünscht. Mit `FRETFORGE_OFFLI
 
 - `.sng`: [SngFileFormat](https://github.com/mdsitton/SngFileFormat) (Version 1)
 - `.chart`: Moonscraper/Clone-Hero-Textformat, Auflösung 192, GHL-Bünde W1–W3 = 0–2, B1/B2 = 3/4, B3 = 8, Open = 7
+
+## Rechtliches und Datenschutz
+
+- FretForge ist ein Werkzeug. **Nimm nur Musik, die du rechtmäßig besitzt.** Eine erzeugte `.sng` enthält das Lied, Songtext und
+  Cover und ist damit urheberrechtlich geschützt. Bitte nicht öffentlich verbreiten, wenn du die Rechte nicht hast.
+  Dieses Repository enthält keine Musik.
+- Unabhängiges Projekt, **nicht verbunden mit** Clone Hero, Guitar Hero, Activision, FreeStyleGames, MusicBrainz, LRCLIB
+  oder den Anbietern der genutzten Bibliotheken. Alle Marken gehören ihren Inhabern.
+- Die Songs werden lokal verarbeitet. Online abgefragt werden nur Titel und Interpret (MusicBrainz, LRCLIB, Cover Art
+  Archive) und die Update-Prüfung (GitHub). Fehlerberichte entstehen lokal und entfernen Benutzername und Pfade, du gibst
+  sie selbst weiter.
+- Lizenzen der enthaltenen Komponenten: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Mitmachen
+
+Rückmeldungen zu Charts („Song X, bei 1:20, Expert, zu schwer / falscher Takt“) sind das Wertvollste. Siehe
+[CONTRIBUTING.md](CONTRIBUTING.md) und [SECURITY.md](SECURITY.md). Änderungen stehen im [Changelog](fretforge/CHANGELOG.md).
+
+## Lizenz
+
+[MIT](LICENSE) © 2026 FinnH2008

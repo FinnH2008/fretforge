@@ -1,0 +1,28 @@
+name: Fehler melden
+description: Etwas funktioniert nicht oder ein Chart spielt sich falsch
+labels: [bug]
+body:
+  - type: input
+    id: build
+    attributes:
+      label: Version / Build
+      description: Steht oben rechts in der App ("Build N") und in der Konsole.
+    validations: { required: true }
+  - type: dropdown
+    id: where
+    attributes:
+      label: Wo tritt es auf?
+      options: [Windows-App, Docker, Lokal (Python), Kommandozeile]
+    validations: { required: true }
+  - type: textarea
+    id: what
+    attributes:
+      label: Was ist passiert?
+      description: Bei Chart-Problemen bitte Song (Interpret, Titel), Stelle (Zeit), Schwierigkeit und Modus (6/5 Bünde, Auto/Gitarre/Groove) nennen.
+    validations: { required: true }
+  - type: textarea
+    id: report
+    attributes:
+      label: Fehlerbericht
+      description: In der App unter "Fehlerbericht anzeigen" oder Info → Protokoll → Kopieren. Persönliche Pfade sind schon entfernt.
+      render: text
