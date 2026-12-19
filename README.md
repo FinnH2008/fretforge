@@ -71,7 +71,22 @@ Barré (W+B in einer Spalte) gegriffen, tiefe, schnell wiederholte Grundtöne al
 
 ## Starten
 
-### Docker (empfohlen)
+### Windows-App
+
+Unter **Releases** liegen `FretForge-Setup.exe` (Installer, ohne Adminrechte) und `FretForge-portable.zip`
+(entpacken, `FretForge.exe` starten). ffmpeg und das Demucs-Modell sind dabei, sonst muss nichts installiert werden.
+
+* **Doppelklick:** FretForge öffnet sich im Browser. Das schwarze Fenster offen lassen, zum Beenden schließen.
+* **Songs auf `FretForge.exe` ziehen:** Die `.sng` landet direkt neben dem Song, ohne Browser.
+* Die Stem-Trennung läuft auf der CPU: je nach Rechner etwa 1–3 Minuten pro Song.
+* Windows SmartScreen warnt beim ersten Start, weil die EXE nicht signiert ist: „Weitere Informationen“ →
+  „Trotzdem ausführen“.
+
+Gebaut wird die App von [`.github/workflows/windows-app.yml`](.github/workflows/windows-app.yml) (Actions →
+„Windows-App“ → „Run workflow“, oder ein Tag `v*` pushen). Lokal: `pip install ".[separation,app]"`,
+dann `pyinstaller packaging/fretforge.spec` (ffmpeg nach `build/ffmpeg/`, Modell nach `build/models/` legen).
+
+### Docker
 
 ```bash
 docker compose up -d --build
