@@ -1,0 +1,26 @@
+# Schnelle Windows-Prüfung: Einlesen von Audiodateien mit demselben ffmpeg wie in der Windows-App.
+name: Windows-Tests
+
+on:
+  workflow_dispatch:
+  push:
+    paths: ["fretforge/audio/io.py", "tests/test_io.py", ".github/workflows/windows-tests.yml"]
+
+jobs:
+  io:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: ffmpeg (LGPL-Build) holen
+        shell: pwsh
+        run: |
+          $u = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-lgpl.zip"
+          Invoke-WebRequest $u -OutFile ffmpeg.zip
+          Expand-Archive ffmpeg.zip -DestinationPath ffx
+          (Resolve-Path ffx/*/bin).Path | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - run: pip install numpy pytest
+      - run: pytest -q tests/test_io.py -p no:cacheprovider --noconftest -o testpaths=
