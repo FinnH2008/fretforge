@@ -91,7 +91,7 @@ def generate_song(features: dict[str, SourceFeatures], mix_rms: np.ndarray, grid
 
     for inst in instruments:
         if inst == Instrument.GHL:
-            exp_lanes = L.ghl_expert(expert, grid.bar_ticks)
+            exp_lanes = L.ghl_expert(expert, grid.bar_ticks, RULES["Expert"].barre_share)
         else:
             exp_lanes = L.five_expert(expert, grid.bar_ticks)
         lane_by_tick = {c.tick: ln for c, ln in zip(expert, exp_lanes)}

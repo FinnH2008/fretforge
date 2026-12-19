@@ -26,11 +26,13 @@ class DifficultyRules:
     five_lanes: tuple[str, ...]  # erlaubte 5-Bund-Farben
     density: float  # höchstens dieser Anteil der Expert-Noten (die wichtigsten bleiben)
     sustain_min_beats: float = 0.5  # kürzere Haltenoten werden normale Noten
+    barre_share: float = 0.0  # 6-Bund: höchstens dieser Anteil der Akkorde als Barré (schwarz+weiß in einer Spalte)
 
 
 EXPERT = DifficultyRules("Expert", min_gap=0.075, max_nps=12.0, max_level=3, allow_triplets=True, max_chord=3,
                          allow_open=True, sustain_min=0.32, max_jump_fast=2, fast_gap=0.1,
-                         ghl_rows=("W", "B"), five_lanes=("G", "R", "Y", "B", "O"), density=1.0)
+                         ghl_rows=("W", "B"), five_lanes=("G", "R", "Y", "B", "O"), density=1.0,
+                         barre_share=0.15)
 HARD = DifficultyRules("Hard", min_gap=0.15, max_nps=7.0, max_level=2, allow_triplets=True, max_chord=2,
                        allow_open=True, sustain_min=0.36, max_jump_fast=1, fast_gap=0.2,
                        ghl_rows=("W", "B"), five_lanes=("G", "R", "Y", "B", "O"), density=0.68,

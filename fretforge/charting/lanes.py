@@ -2,9 +2,13 @@
 
 Grundsätze (wie beim Charten von Hand):
 - Gleicher Ton innerhalb einer Phrase = gleicher Bund (Riffs bleiben wiedererkennbar).
+- Wiederholt sich ein Takt (gleicher Rhythmus, ähnliche Töne), bekommt er exakt dieselben Bünde.
 - Ton geht hoch -> Bund geht nach rechts, Ton geht runter -> nach links.
 - Lage/Register bestimmt die Grundposition (tiefe Riffs links bzw. weiße Reihe, hohe Leads rechts bzw. schwarze).
-- Akkorde nur als gut greifbare Formen; schnelle Wechsel nur zwischen nahen Bünden.
+- Akkorde nur in Formen, die es in offiziellen Guitar-Hero-Live-Songs gibt: meist zwei benachbarte Bünde in einer
+  Reihe; Barrés (schwarz+weiß in einer Spalte) nur auf Expert und sparsam auf betonten Akkorden.
+- Tonhöhen aus verzerrten Gitarren sind wackelig: Oktavfehler und einzelne Ausreißer werden vorher geglättet,
+  sonst springt jeder Anschlag auf einen anderen Bund.
 """
 
 from __future__ import annotations
@@ -67,6 +71,115 @@ def _fill_pitches(cands: list[Candidate]) -> list[float]:
     return out
 
 
+def clean_pitches(cands: list[Candidate], bar_ticks: int) -> list[float]:
+    """Tonhöhen für die Bundwahl: Oktavfehler falten, einzelne Ausreißer glätten, Halbton-Wackeln entfernen."""
+    raw = np.array(_fill_pitches(cands), dtype=float)
+    n = len(raw)
+    if n == 0:
+        return []
+    ticks = np.array([c.tick for c in cands])
+    out = raw.copy()
+    j0 = j1 = 0
+    for i in range(n):  # auf ±6 Halbtöne um den lokalen Median (±1 Takt) falten
+        while ticks[j0] < ticks[i] - bar_ticks:
+            j0 += 1
+        while j1 < n and ticks[j1] <= ticks[i] + bar_ticks:
+            j1 += 1
+        med = float(np.median(raw[j0:j1]))
+        out[i] = raw[i] + 12 * round((med - raw[i]) / 12)
+    for i in range(1, n - 1):  # einzelner Ausreißer zwischen zwei gleichen Tönen
+        a, b = out[i - 1], out[i + 1]
+        if abs(a - b) <= 1 and abs(out[i] - a) >= 2 and not cands[i].chord >= 0.5 > cands[i - 1].chord:
+            out[i] = a
+    # Hybrid/Groove: Rhythmus kommt vom Schlagzeug, der Ton wird nur geschätzt. Rhythmusgitarren wechseln
+    # Akkorde meist auf dem Beat: pro Beat den häufigsten Ton nehmen statt bei jedem Anschlag neu zu raten.
+    beats: dict[int, list[int]] = {}
+    for i, c in enumerate(cands):
+        if c.source in ("hybrid", "groove"):
+            beats.setdefault(c.tick // RESOLUTION, []).append(i)
+    for idxs in beats.values():
+        if len(idxs) >= 2:
+            vals, counts = np.unique(out[idxs], return_counts=True)
+            first = out[idxs[0]]
+            top = vals[counts == counts.max()]
+            pick = first if first in top else float(np.median(top))  # Gleichstand: der Ton auf dem Beat
+            out[idxs] = pick
+    for i in range(1, n):  # Halbton-Wackeln bei geschätzten Tönen (Hybrid/Groove): gleicher Bund
+        if cands[i].source in ("hybrid", "groove") and abs(out[i] - out[i - 1]) == 1 \
+                and cands[i].tick - cands[i - 1].tick <= RESOLUTION:
+            out[i] = out[i - 1]
+    return [float(x) for x in out]
+
+
+def riff_memory(cands: list[Candidate], pitches: list[float], base: list, bar_ticks: int,
+                slots: int = 16, min_sim: float = 0.75) -> list:
+    """Wiederholte Takte bekommen dieselben Bünde wie ihr erstes Vorkommen.
+
+    Erkannte Anschläge und Töne wackeln von Takt zu Takt etwas, deshalb wird nicht der exakte Rhythmus verglichen,
+    sondern ein Raster aus 16 Schritten: welcher Ton klingt gerade? Stimmen mindestens 75 % der Schritte bis auf
+    einen Halbton mit einem früheren Takt überein, ist es derselbe Riff, und jede Note bekommt den Bund,
+    der im Vorbild an derselben Stelle lag.
+    """
+    step = bar_ticks / slots
+    bars: dict[int, list[int]] = {}
+    for i, c in enumerate(cands):
+        bars.setdefault(c.tick // bar_ticks, []).append(i)
+    out = list(base)
+    refs: list[tuple[np.ndarray, list]] = []  # (Tonraster, Bundraster) der Vorbild-Takte
+    for b, idxs in sorted(bars.items()):
+        if len(idxs) < 2:
+            continue
+        prof = np.full(slots, np.nan)
+        owner = [-1] * slots
+        for i in idxs:
+            s0 = min(slots - 1, int(round((cands[i].tick - b * bar_ticks) / step)))
+            prof[s0:] = pitches[i]
+            owner[s0:] = [i] * (slots - s0)
+        best, best_sim = None, min_sim
+        for rp, rl in refs[-48:]:
+            both = ~np.isnan(prof) & ~np.isnan(rp)
+            if both.sum() < slots // 2:
+                continue
+            sim = float(np.mean(np.abs(prof[both] - rp[both]) <= 1.0))
+            if sim >= best_sim:
+                best, best_sim = rl, sim
+        if best is None:
+            refs.append((prof, [out[o] if o >= 0 else None for o in owner]))
+            continue
+        for i in idxs:
+            s0 = min(slots - 1, int(round((cands[i].tick - b * bar_ticks) / step)))
+            if best[s0] is not None:
+                out[i] = best[s0]
+    return out
+
+
+def pick_barres(cands: list[Candidate], share: float) -> set[int]:
+    """Welche Akkorde werden Barré? Nur die betontesten (Taktanfang, lang, kräftig), höchstens `share`."""
+    chords = [i for i, c in enumerate(cands) if c.chord >= 0.5]
+    if not chords or share <= 0:
+        return set()
+
+    def score(i):
+        c = cands[i]
+        return c.chord * c.strength + 0.35 * (c.level == 0) + 0.15 * (c.level == 1) + 0.2 * (c.duration >= 0.4)
+
+    chosen: set[int] = set()
+    last_tick = -10 ** 9
+    for i in sorted(chords, key=score, reverse=True):
+        if len(chosen) >= int(share * len(chords)):
+            break
+        if cands[i].level > 1:
+            continue
+        chosen.add(i)
+    # nie zwei Barrés direkt hintereinander mit weniger als einem Beat Abstand
+    out: set[int] = set()
+    for i in sorted(chosen):
+        if cands[i].tick - last_tick >= RESOLUTION:
+            out.add(i)
+            last_tick = cands[i].tick
+    return out
+
+
 class _Register:
     """Wo liegt eine Tonhöhe im Verhältnis zum ganzen Song (0 = tiefste, 1 = höchste)?"""
 
@@ -112,23 +225,33 @@ def _spread(distinct: list[float], slots: int) -> dict[float, int]:
 
 # ---------------------------------------------------------------- GHL
 
-def ghl_expert(cands: list[Candidate], bar_ticks: int) -> list[tuple[str, ...]]:
-    pitches = _fill_pitches(cands)
+def ghl_shape(row: str, col: int, chord: bool, barre: bool) -> tuple[str, ...]:
+    """Griffform wie in offiziellen GHL-Songs: Einzelnote, Barré oder zwei Nachbarn in einer Reihe."""
+    if not chord:
+        return (f"{row}{col + 1}",)
+    if barre:
+        return (f"B{col + 1}", f"W{col + 1}")
+    other = col + 1 if col < GHL_COLS - 1 else col - 1
+    return tuple(sorted({f"{row}{col + 1}", f"{row}{other + 1}"}))
+
+
+def ghl_expert(cands: list[Candidate], bar_ticks: int, barre_share: float = 0.15) -> list[tuple[str, ...]]:
+    pitches = clean_pitches(cands, bar_ticks)
     reg = _Register(pitches)
-    lanes: list[tuple[str, ...]] = [("W1",)] * len(cands)
+    base: list = [("W", 0)] * len(cands)  # (Reihe, Spalte) oder OPEN
     for phrase in split_phrases(cands, bar_ticks, pitches):
         ps = [pitches[i] for i in phrase]
         median_reg = reg(float(np.median(ps)))
         distinct = sorted(set(ps))
         home = "B" if median_reg > 0.72 else "W"
-        if len(distinct) > 3:
-            # Viele Töne: Leiter W1 < B1 < W2 < B2 < W3 < B3 – höher geht immer nach rechts/oben
+        if len(distinct) > 5 and distinct[-1] - distinct[0] >= 9:
+            # weite Melodie (Solo, Lead): Leiter W1 < B1 < W2 < B2 < W3 < B3 – höher geht nach rechts/oben
             ladder = _spread(distinct, len(GHL_LADDER))
             pos = {p: GHL_LADDER[ladder[p]] for p in distinct}
         else:
+            # sonst eine Reihe: weniger Reihenwechsel, Töne auf drei Spalten verteilt
             ranks = _ranks(ps, GHL_COLS)
             used = max(ranks.values()) + 1
-            # schmale Phrasen je nach Register links, mittig oder rechts platzieren
             shift = int(round(median_reg * (GHL_COLS - used))) if used < GHL_COLS else 0
             pos = {p: (home, r + shift) for p, r in ranks.items()}
 
@@ -140,14 +263,11 @@ def ghl_expert(cands: list[Candidate], bar_ticks: int) -> list[tuple[str, ...]]:
         def flush_run():
             if len(run) >= 3 and open_ok:
                 for j in run:
-                    lanes[j] = (OPEN,)
+                    base[j] = OPEN
 
         for idx in phrase:
-            row, col = pos[pitches[idx]]
-            lanes[idx] = (f"{row}{col + 1}",)
+            base[idx] = pos[pitches[idx]]
             c = cands[idx]
-            if c.chord >= 0.5:
-                lanes[idx] = (f"W{col + 1}", f"B{col + 1}")  # Barré: gleicher Finger, beide Reihen
             if pitches[idx] == lowest and c.chord < 0.5 and (
                     not run or c.tick - cands[run[-1]].tick <= RESOLUTION // 2):
                 run.append(idx)
@@ -155,6 +275,15 @@ def ghl_expert(cands: list[Candidate], bar_ticks: int) -> list[tuple[str, ...]]:
                 flush_run()
                 run = [idx] if pitches[idx] == lowest and c.chord < 0.5 else []
         flush_run()
+
+    base = riff_memory(cands, pitches, base, bar_ticks)
+    barres = pick_barres(cands, barre_share)
+    lanes: list[tuple[str, ...]] = []
+    for i, (c, b) in enumerate(zip(cands, base)):
+        if b == OPEN:
+            lanes.append((OPEN,))
+        else:
+            lanes.append(ghl_shape(b[0], b[1], c.chord >= 0.5, i in barres))
     return lanes
 
 
@@ -204,6 +333,11 @@ def ghl_adapt(cands: list[Candidate], expert_lanes: dict[int, tuple[str, ...]],
             lanes = ("W1",)
         if lanes != (OPEN,):
             parsed = [_ghl_parse(x) for x in lanes]
+            if len(parsed) == 2 and parsed[0][1] == parsed[1][1] and rules.barre_share <= 0:
+                # Barré ist schwer zu greifen: auf leichteren Stufen zwei Nachbarn in der weißen Reihe
+                col0 = parsed[0][1]
+                other = col0 + 1 if col0 < GHL_COLS - 1 else col0 - 1
+                parsed = [("W", col0), ("W", other)]
             if "B" not in rules.ghl_rows:
                 parsed = [("W", col) for _, col in parsed]
             parsed = sorted(set(parsed), key=lambda rc: (rc[1], rc[0] != "W"))
@@ -229,21 +363,24 @@ FIVE = ("G", "R", "Y", "B", "O")
 
 
 def five_expert(cands: list[Candidate], bar_ticks: int) -> list[tuple[str, ...]]:
-    pitches = _fill_pitches(cands)
+    pitches = clean_pitches(cands, bar_ticks)
     reg = _Register(pitches)
-    lanes: list[tuple[str, ...]] = [("G",)] * len(cands)
+    base = [0] * len(cands)
     for phrase in split_phrases(cands, bar_ticks, pitches):
         ps = [pitches[i] for i in phrase]
         ranks = _ranks(ps, 5)
         used = max(ranks.values()) + 1
         shift = int(round(reg(float(np.median(ps))) * (5 - used))) if used < 5 else 0
         for idx in phrase:
-            lane = ranks[pitches[idx]] + shift
-            if cands[idx].chord >= 0.5:
-                second = lane + 2 if lane + 2 <= 4 else lane - 2
-                lanes[idx] = tuple(FIVE[i] for i in sorted({lane, second}))
-            else:
-                lanes[idx] = (FIVE[lane],)
+            base[idx] = ranks[pitches[idx]] + shift
+    base = riff_memory(cands, pitches, base, bar_ticks)
+    lanes: list[tuple[str, ...]] = []
+    for c, lane in zip(cands, base):
+        if c.chord >= 0.5:
+            second = lane + 2 if lane + 2 <= 4 else lane - 2
+            lanes.append(tuple(FIVE[i] for i in sorted({lane, second})))
+        else:
+            lanes.append((FIVE[lane],))
     return lanes
 
 

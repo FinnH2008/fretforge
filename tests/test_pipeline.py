@@ -60,6 +60,20 @@ def test_all_difficulties_playable(rock):
         assert counts[f"{inst}/Expert"] >= counts[f"{inst}/Hard"] >= counts[f"{inst}/Medium"] >= counts[f"{inst}/Easy"] > 0
 
 
+def test_barre_chords_are_rare_and_expert_only(rock):
+    res, _, _ = rock
+
+    def barres(diff):
+        notes = res.song.tracks[(Instrument.GHL, diff)].notes
+        chords = [n for n in notes if len(n.lanes) == 2]
+        return [n for n in chords if n.lanes[0][1] == n.lanes[1][1]], chords
+
+    b, chords = barres("Expert")
+    assert len(b) <= 0.2 * max(1, len(chords)) + 1
+    for diff in ("Hard", "Medium", "Easy"):
+        assert not barres(diff)[0]
+
+
 def test_package_contents(rock):
     res, _, _ = rock
     pkg = SngPackage.from_bytes(res.sng)

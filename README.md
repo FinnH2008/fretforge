@@ -64,10 +64,21 @@ ohne Gesang deutlich dichter, höher, abwechslungsreicher oder lauter spielt als
 Gesang gibt es nie ein Solo (Intro-Riff), insgesamt höchstens 30 % der Takte. Ohne Stem-Trennung werden keine
 Soli gesetzt, weil dann unklar ist, wer gerade spielt. Lieber ein Solo zu wenig als ein falsches.
 
-**Bundzuordnung (6-Bund):** Gleicher Ton in einer Phrase gibt immer den gleichen Bund. Bei bis zu drei Tönen
-bleibt die Phrase in einer Reihe (tiefe Lage weiß, hohe schwarz). Bei mehr Tönen läuft sie über die Leiter
-W1 → B1 → W2 → B2 → W3 → B3, ein höherer Ton geht also immer nach rechts oder oben. Erkannte Akkorde werden als
-Barré (W+B in einer Spalte) gegriffen, tiefe, schnell wiederholte Grundtöne als Open-Notes.
+**Bundzuordnung (6-Bund):** Die Regeln folgen offiziellen Guitar-Hero-Live-Charts
+([Guitar Hero Wiki: Chords](https://guitarhero.fandom.com/wiki/Chords)) und den Schwierigkeits-Richtlinien von
+[Custom Songs Central](https://customsongscentral.com/diff-guitar):
+
+- Gleicher Ton in einer Phrase gibt immer den gleichen Bund. Höherer Ton geht nach rechts oder oben.
+- Phrasen mit wenigen Tönen bleiben in einer Reihe (tiefe Lage weiß, hohe schwarz). Nur weite Melodien (Soli,
+  Leads) laufen über die Leiter W1 → B1 → W2 → B2 → W3 → B3.
+- Wiederholt sich ein Riff, bekommt er dieselben Bünde wie beim ersten Mal. Verglichen wird ein 16tel-Raster der
+  Töne, damit leichte Abweichungen in der Erkennung nicht zu neuen Bünden führen.
+- Erkannte Tonhöhen werden vorher geglättet: Oktavfehler, einzelne Ausreißer und Halbton-Wackeln. Wenn der
+  Rhythmus vom Schlagzeug kommt, gilt pro Schlag der häufigste Ton.
+- Akkorde sind meist zwei benachbarte Bünde in einer Reihe. Barrés (schwarz und weiß in einer Spalte, schwer zu
+  greifen) gibt es nur auf Profi, und nur auf den ~15 % am stärksten betonten Akkorden, höchstens einer pro
+  Schlag. Auf leichteren Stufen werden daraus zwei weiße Nachbarn.
+- Tiefe, schnell wiederholte Grundtöne werden Open-Notes.
 
 ## Starten
 
