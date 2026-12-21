@@ -58,9 +58,9 @@
         </div>
         <div class="drop-copy">
           <div class="drop-title">Song auf die Bühne ziehen</div>
-          <div class="drop-hint">oder <u>Datei auswählen</u> · Leertaste</div>
+          <div class="drop-hint">oder <u>Dateien auswählen</u> · Leertaste · auch mehrere auf einmal</div>
         </div>
-        <input type="file" id="file" accept="audio/*,video/*,.flac,.mkv,.opus,.wav,.m4a,.webm" hidden>
+        <input type="file" id="file" accept="audio/*,video/*,.flac,.mkv,.opus,.wav,.m4a,.webm" multiple hidden>
       </div>
 
       <fieldset class="mode-picker" id="mode-picker">
@@ -90,6 +90,34 @@
           </span>
         </label>
       </fieldset>
+    </section>
+
+    <!-- Stapel -->
+    <section class="screen screen-batch" id="screen-batch" aria-live="polite">
+      <div class="batch-wrap">
+        <div class="batch-head">
+          <div>
+            <div class="np-label">Stapel</div>
+            <h2 id="batch-title">0 Songs</h2>
+          </div>
+          <label class="par">
+            <span>Gleichzeitig</span>
+            <select id="par-sel"><option>1</option><option>2</option><option>3</option><option>4</option></select>
+          </label>
+        </div>
+        <div class="mb-hint" id="par-hint"></div>
+        <div class="batch-total" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="batch-meter">
+          <i id="batch-fill"></i><span id="batch-pct">0 %</span>
+        </div>
+        <ul class="batch-list" id="batch-list"></ul>
+        <div class="batch-actions">
+          <a class="btn" id="batch-zip" href="#" hidden>Alle fertigen als ZIP laden</a>
+          <button class="btn ghost" id="batch-add" type="button">＋ Weitere Songs</button>
+          <button class="btn ghost" id="batch-end" type="button">Stapel beenden</button>
+        </div>
+        <p class="mb-hint">Klick auf einen fertigen Song öffnet die Vorschau, dort kannst du Infos und Cover noch ändern.
+          Weitere Songs kannst du jederzeit auf diese Seite ziehen.</p>
+      </div>
     </section>
 
     <!-- 2 · Verarbeitung -->

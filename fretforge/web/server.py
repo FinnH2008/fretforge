@@ -60,7 +60,61 @@ class Job:
 
 
 JOBS: dict[str, Job] = {}
-ANALYZER = ThreadPoolExecutor(max_workers=1)  # Stem-Trennung ist schwer: eins nach dem anderen
+MAX_PARALLEL = 4
+
+
+class Limiter:
+    """Zählsperre mit änderbarer Obergrenze: so viele Analysen gleichzeitig, wie eingestellt."""
+
+    def __init__(self, limit: int):
+        self.limit, self.active, self._cv = limit, 0, threading.Condition()
+
+    def set(self, limit: int) -> None:
+        with self._cv:
+            self.limit = max(1, min(MAX_PARALLEL, limit))
+            self._cv.notify_all()
+
+    def __enter__(self):
+        with self._cv:
+            while self.active >= self.limit:
+                self._cv.wait()
+            self.active += 1
+
+    def __exit__(self, *exc):
+        with self._cv:
+            self.active -= 1
+            self._cv.notify_all()
+
+
+def _ram_gb() -> float:
+    try:
+        if os.name == "nt":
+            import ctypes
+
+            class MS(ctypes.Structure):
+                _fields_ = [("l", ctypes.c_ulong), ("load", ctypes.c_ulong), ("total", ctypes.c_ulonglong),
+                            ("avail", ctypes.c_ulonglong), ("pt", ctypes.c_ulonglong), ("pa", ctypes.c_ulonglong),
+                            ("vt", ctypes.c_ulonglong), ("va", ctypes.c_ulonglong), ("ve", ctypes.c_ulonglong)]
+
+            ms = MS()
+            ms.l = ctypes.sizeof(MS)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(ms))
+            return round(ms.total / 2 ** 30, 1)
+        with open("/proc/meminfo") as f:
+            return round(int(f.readline().split()[1]) / 2 ** 20, 1)
+    except Exception:
+        return 0.0
+
+
+def _default_parallel() -> int:
+    env = os.environ.get("FRETFORGE_PARALLEL", "")
+    if env.isdigit():
+        return max(1, min(MAX_PARALLEL, int(env)))
+    return 2
+
+
+GATE = Limiter(_default_parallel())
+ANALYZER = ThreadPoolExecutor(max_workers=MAX_PARALLEL)  # Wie viele wirklich gleichzeitig trennen, regelt GATE
 BUILDER = ThreadPoolExecutor(max_workers=2)
 
 app = FastAPI(title="FretForge")
@@ -142,8 +196,10 @@ def _build(job: Job):
 
 def _process(job: Job, path: Path):
     try:
-        _set(job, "analyzing", 0.0, "Datei wird gelesen …")
-        job.analysis = analyze_file(path, progress=lambda m, f: _set(job, progress=f, message=m))
+        _set(job, "queued", 0.0, "Wartet auf freien Platz …")
+        with GATE:  # Demucs ist schwer: nur so viele gleichzeitig, wie eingestellt
+            _set(job, "analyzing", 0.0, "Datei wird gelesen …")
+            job.analysis = analyze_file(path, progress=lambda m, f: _set(job, progress=f, message=m))
         _set(job, "metadata", 0.0, "Infos zum Song werden gesucht …")
         _lookup_meta(job)
         _build(job)
@@ -206,7 +262,55 @@ def _job_json(job: Job) -> dict:
 @app.get("/api/health")
 def health():
     return {"ok": True, "demucs": demucs_available(), "offline": OFFLINE, "modes": list(MODES),
-            "device": device_info(), "build": buildinfo.info()}
+            "device": device_info(), "build": buildinfo.info(), "settings": _settings()}
+
+
+def _settings() -> dict:
+    ram = _ram_gb()
+    return {"parallel": GATE.limit, "max": MAX_PARALLEL, "ram_gb": ram,
+            "suggested": max(1, min(MAX_PARALLEL, int(ram // 6))) if ram else 2}
+
+
+class SettingsRequest(BaseModel):
+    parallel: int
+
+
+@app.get("/api/settings")
+def get_settings():
+    return _settings()
+
+
+@app.post("/api/settings")
+def set_settings(req: SettingsRequest):
+    if not 1 <= req.parallel <= MAX_PARALLEL:
+        raise HTTPException(400, f"Zwischen 1 und {MAX_PARALLEL} Songs gleichzeitig")
+    GATE.set(req.parallel)
+    return _settings()
+
+
+@app.get("/api/batch.zip")
+def batch_zip(ids: str):
+    """Alle fertigen Songs eines Stapels als ZIP (ohne Neu-Komprimierung: .sng ist schon komprimiert)."""
+    import zipfile
+
+    jobs = [JOBS[i] for i in ids.split(",") if i in JOBS and JOBS[i].result and JOBS[i].stage == "done"]
+    if not jobs:
+        raise HTTPException(409, "Noch nichts fertig")
+    WORK.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkstemp(suffix=".zip", dir=WORK)[1])
+    used: set[str] = set()
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED) as zf:
+        for job in jobs:
+            base = _safe_name(f"{job.meta.artist} - {job.meta.title}")
+            name, n = base, 2
+            while name.lower() in used:
+                name, n = f"{base} ({n})", n + 1
+            used.add(name.lower())
+            zf.writestr(name + ".sng", job.result.sng)
+    from starlette.background import BackgroundTask
+
+    return FileResponse(tmp, media_type="application/zip", filename="FretForge-Songs.zip",
+                        background=BackgroundTask(lambda: tmp.unlink(missing_ok=True)))
 
 
 @app.get("/api/about")

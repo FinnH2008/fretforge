@@ -97,13 +97,13 @@
   const fileInput = $("#file");
   dz.addEventListener("click", () => fileInput.click());
   dz.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); } });
-  fileInput.addEventListener("change", () => { if (fileInput.files[0]) upload(fileInput.files[0]); fileInput.value = ""; });
+  fileInput.addEventListener("change", () => { handleFiles([...fileInput.files]); fileInput.value = ""; });
 
   let dragDepth = 0;
   window.addEventListener("dragenter", (e) => {
     if (!e.dataTransfer || ![...e.dataTransfer.types].includes("Files")) return;
     dragDepth++;
-    if (body.dataset.screen === "drop" || body.dataset.screen === "error") body.classList.add("dragging");
+    if (["drop", "error", "batch"].includes(body.dataset.screen)) body.classList.add("dragging");
     dz.classList.add("hot");
   });
   window.addEventListener("dragleave", () => {
@@ -116,10 +116,11 @@
     dragDepth = 0;
     body.classList.remove("dragging");
     dz.classList.remove("hot");
-    const f = e.dataTransfer.files && e.dataTransfer.files[0];
+    const files = e.dataTransfer.files ? [...e.dataTransfer.files] : [];
+    const f = files[0];
     if (!f) return;
     if (body.dataset.screen === "done" && f.type.startsWith("image/")) return uploadCover(f);
-    if (body.dataset.screen === "drop" || body.dataset.screen === "error") upload(f);
+    if (["drop", "error", "batch"].includes(body.dataset.screen)) handleFiles(files);
   });
   window.addEventListener("keydown", (e) => {
     if (e.target.closest("input")) return;
@@ -167,8 +168,8 @@
     screen("error");
   }
   $("#retry").addEventListener("click", () => screen("drop"));
-  $("#home").addEventListener("click", (e) => { e.preventDefault(); goHome(); });
-  $("#again").addEventListener("click", goHome);
+  $("#home").addEventListener("click", (e) => { e.preventDefault(); state.batch ? backToBatch() : goHome(); });
+  $("#again").addEventListener("click", () => (state.batch ? backToBatch() : goHome()));
   function goHome() {
     clearInterval(state.poll);
     if (state.jobId) fetch(`/api/jobs/${state.jobId}`, { method: "DELETE" }).catch(() => {});
@@ -956,6 +957,212 @@
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
+
+  // ------------------------------------------------------------------ Stapel: mehrere Songs gleichzeitig
+  state.batch = null;
+
+  function handleFiles(files) {
+    files = files.filter((f) => f && f.size > 0);
+    if (!files.length) return;
+    if (files.length === 1 && !state.batch) return upload(files[0]);
+    addToBatch(files);
+  }
+
+  function overallPct(job) {
+    if (job.stage === "done") return 100;
+    if (job.stage === "queued") return 0;
+    const step = stepFor(job);
+    let frac = job.progress;
+    if (job.stage === "analyzing") {
+      const ranges = { read: [0, .1], split: [.1, .55], beat: [.55, .65], notes: [.65, 1] };
+      const [a, b] = ranges[step] || [0, 1];
+      frac = (job.progress - a) / (b - a);
+    }
+    frac = Math.max(0, Math.min(1, frac || 0));
+    let before = 0;
+    for (let i = 0; i < STEPS.indexOf(step); i++) before += STEP_WEIGHT[STEPS[i]];
+    return Math.floor(100 * Math.min(1, (before + STEP_WEIGHT[step] * frac) / WEIGHT_SUM));
+  }
+
+  function addToBatch(files) {
+    if (!state.batch) {
+      state.batch = { items: [], timer: null, uploading: false };
+      api("/api/settings").then(renderSettings).catch(() => {});
+    }
+    const mode = ($("input[name=mode]:checked") || {}).value || "auto";
+    for (const file of files) {
+      const item = { file, mode, name: file.name, id: null, status: "upload", pct: 0, msg: "Wartet auf Upload …", job: null, el: null };
+      state.batch.items.push(item);
+      item.el = makeRow(item);
+      $("#batch-list").appendChild(item.el);
+    }
+    screen("batch");
+    updateBatchSummary();
+    runUploads();
+    if (!state.batch.timer) state.batch.timer = setInterval(pollBatch, 1000);
+  }
+
+  function makeRow(item) {
+    const li = document.createElement("li");
+    li.className = "brow";
+    li.innerHTML = `<div class="brow-main"><div class="brow-name"></div><div class="brow-msg"></div>
+      <div class="brow-bar"><i></i></div></div><div class="brow-pct"></div><div class="brow-actions"></div>`;
+    li.querySelector(".brow-name").textContent = item.name;
+    return li;
+  }
+
+  function paintRow(item) {
+    const li = item.el;
+    li.dataset.status = item.status;
+    const m = item.job ? item.job.meta : null;
+    $(".brow-name", li).textContent = item.status === "done" && m && (m.title || m.artist)
+      ? `${m.artist ? m.artist + " – " : ""}${m.title}` : item.name;
+    $(".brow-msg", li).textContent = item.status === "done" ? "Fertig" : item.msg;
+    $(".brow-bar i", li).style.width = `${item.pct}%`;
+    $(".brow-pct", li).textContent = item.status === "error" ? "!" : item.status === "done" ? "✓" : `${item.pct} %`;
+    const act = $(".brow-actions", li);
+    if (item.status === "done" && !act.dataset.done) {
+      act.dataset.done = "1";
+      act.innerHTML = `<button class="btn ghost small" type="button">Ansehen</button>
+        <a class="btn small" href="/api/jobs/${item.id}/download">.sng</a>`;
+      $("button", act).addEventListener("click", () => openFromBatch(item));
+    } else if (item.status === "error" && !act.dataset.err) {
+      act.dataset.err = "1";
+      act.innerHTML = `<button class="btn ghost small" type="button">Fehlerbericht</button>`;
+      $("button", act).addEventListener("click", () => {
+        let box = $(".brow-report", li);
+        if (!box) {
+          box = document.createElement("div");
+          box.className = "brow-report";
+          box.innerHTML = `<pre></pre><button class="btn ghost small" type="button">Kopieren</button>`;
+          $("pre", box).textContent = item.report || item.msg;
+          $("button", box).addEventListener("click", () => copyText(item.report || item.msg));
+          li.appendChild(box);
+        } else box.remove();
+      });
+    }
+  }
+
+  function updateBatchSummary() {
+    const items = state.batch ? state.batch.items : [];
+    const done = items.filter((i) => i.status === "done");
+    const failed = items.filter((i) => i.status === "error");
+    $("#batch-title").textContent = `${items.length} Song${items.length === 1 ? "" : "s"} · ${done.length} fertig` +
+      (failed.length ? ` · ${failed.length} fehlgeschlagen` : "");
+    const total = items.length ? Math.floor(items.reduce((a, i) => a + (i.status === "error" ? 100 : i.pct), 0) / items.length) : 0;
+    $("#batch-fill").style.width = `${total}%`;
+    $("#batch-pct").textContent = `${total} %`;
+    $("#batch-meter").setAttribute("aria-valuenow", total);
+    const zip = $("#batch-zip");
+    zip.hidden = done.length < 2;
+    zip.href = `/api/batch.zip?ids=${done.map((i) => i.id).join(",")}`;
+    zip.textContent = `Alle ${done.length} fertigen als ZIP laden`;
+  }
+
+  async function runUploads() {
+    const b = state.batch;
+    if (!b || b.uploading) return;
+    b.uploading = true;
+    try {
+      for (const item of b.items) {
+        if (item.status !== "upload" || item.started) continue;
+        item.started = true;
+        await uploadItem(item);
+      }
+    } finally { b.uploading = false; }
+    if (b.items.some((i) => i.status === "upload" && !i.started)) runUploads();
+  }
+
+  function uploadItem(item) {
+    return new Promise((resolve) => {
+      const fd = new FormData();
+      fd.append("file", item.file);
+      fd.append("mode", item.mode);
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", "/api/jobs");
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable) { item.pct = Math.round(8 * e.loaded / e.total); item.msg = `Wird hochgeladen … ${Math.round(100 * e.loaded / e.total)} %`; paintRow(item); }
+      };
+      const bad = (msg) => { item.status = "error"; item.msg = msg; paintRow(item); updateBatchSummary(); resolve(); };
+      xhr.onload = () => {
+        let data = {};
+        try { data = JSON.parse(xhr.responseText); } catch (_) { /* leer */ }
+        if (xhr.status >= 300) return bad(data.detail || "Upload fehlgeschlagen");
+        item.id = data.id;
+        item.status = "run";
+        item.msg = "Wartet auf freien Platz …";
+        item.file = null; // Speicher freigeben
+        paintRow(item);
+        resolve();
+      };
+      xhr.onerror = () => bad("Verbindung zum Server verloren.");
+      xhr.send(fd);
+    });
+  }
+
+  async function pollBatch() {
+    const b = state.batch;
+    if (!b) return;
+    const active = b.items.filter((i) => i.id && (i.status === "run"));
+    await Promise.all(active.map(async (item) => {
+      try {
+        const job = await api(`/api/jobs/${item.id}`);
+        item.job = job;
+        if (job.stage === "error") { item.status = "error"; item.msg = job.error || "Unbekannter Fehler"; item.report = job.report; }
+        else if (job.stage === "done") { item.status = "done"; item.pct = 100; }
+        else { item.pct = Math.max(item.pct, overallPct(job)); item.msg = job.message || ""; }
+        paintRow(item);
+      } catch (_) { /* nächster Versuch */ }
+    }));
+    updateBatchSummary();
+    if (!b.items.some((i) => i.status === "upload" || i.status === "run")) { clearInterval(b.timer); b.timer = null; }
+  }
+
+  function openFromBatch(item) {
+    clearInterval(state.poll);
+    state.jobId = item.id;
+    state.job = item.job;
+    state.dirty = false;
+    $("#again").textContent = "← Zur Stapel-Liste";
+    showResult(item.job);
+  }
+
+  async function backToBatch() {
+    clearInterval(state.poll);
+    const b = state.batch;
+    if (!b) return goHome();
+    const item = b.items.find((i) => i.id === state.jobId);
+    if (item) {
+      try { item.job = await api(`/api/jobs/${item.id}`); } catch (_) { /* egal */ }
+      if (item.job && item.job.stage === "done") { item.pct = 100; paintRow(item); }
+    }
+    state.jobId = null;
+    screen("batch");
+    updateBatchSummary();
+  }
+
+  $("#batch-add").addEventListener("click", () => fileInput.click());
+  $("#batch-end").addEventListener("click", () => {
+    if (!confirm("Stapel beenden? Nicht heruntergeladene Songs gehen verloren.")) return;
+    const b = state.batch;
+    clearInterval(b && b.timer);
+    (b ? b.items : []).forEach((i) => { if (i.id) fetch(`/api/jobs/${i.id}`, { method: "DELETE" }).catch(() => {}); });
+    state.batch = null;
+    $("#batch-list").innerHTML = "";
+    $("#again").textContent = "＋ Nächster Song";
+    goHome();
+  });
+
+  function renderSettings(s) {
+    $("#par-sel").value = String(s.parallel);
+    $("#par-hint").textContent = `So viele Songs werden gleichzeitig getrennt. ` +
+      (s.ram_gb ? `Dein Rechner hat ${s.ram_gb} GB Arbeitsspeicher, empfohlen: bis zu ${s.suggested}. ` : "") +
+      `Jede Trennung braucht mehrere GB. Auf dem Prozessor bringt mehr als 2 kaum Zeitgewinn, mit Grafikkarte mehr.`;
+  }
+  $("#par-sel").addEventListener("change", () => {
+    api("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ parallel: Number($("#par-sel").value) }) }).then(renderSettings).catch((e) => toast(String(e.message || e)));
+  });
 
   // ------------------------------------------------------------------ Version, Neuigkeiten, Update, Protokoll
   const infoDialog = $("#info-dialog");

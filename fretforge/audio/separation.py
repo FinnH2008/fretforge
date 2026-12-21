@@ -74,7 +74,7 @@ def device_info() -> dict:
 
 
 class _ProgressTqdm:
-    """Ersetzt während der Trennung das tqdm-Modul in demucs.apply und meldet den Fortschritt weiter.
+    """Meldet den Fortschritt einer Trennung weiter.
 
     Demucs zerlegt den Song in Abschnitte und zeigt den Fortschritt sonst nur auf der Konsole an.
     Bei mehreren Modellen (Bag of Models) läuft die Schleife einmal je Modell.
@@ -95,7 +95,30 @@ class _ProgressTqdm:
             self.callback(min(1.0, (min(r, self.n_models - 1) + (i + 1) / total) / self.n_models))
 
 
-_TQDM_LOCK = threading.Lock()
+_local = threading.local()  # Fortschritts-Rückruf des Auftrags, der in diesem Thread gerade trennt
+_install_lock = threading.Lock()
+
+
+class _Dispatch:
+    """Steht dauerhaft anstelle von demucs.apply.tqdm und leitet je Thread an den richtigen Auftrag weiter,
+    damit mehrere Trennungen gleichzeitig laufen können, ohne sich den Fortschritt zu überschreiben."""
+
+    def __init__(self, original):
+        self.original = original
+
+    def tqdm(self, iterable, **kw):
+        cb = getattr(_local, "cb", None)
+        if cb is None:
+            return self.original.tqdm(iterable, **kw)
+        return cb.tqdm(iterable, **kw)
+
+
+def _install_dispatch() -> None:
+    import demucs.apply as dapply
+
+    with _install_lock:
+        if not isinstance(dapply.tqdm, _Dispatch):
+            dapply.tqdm = _Dispatch(dapply.tqdm)
 
 
 def separate_demucs(mix: np.ndarray, progress=None) -> dict[str, np.ndarray]:
@@ -114,18 +137,15 @@ def separate_demucs(mix: np.ndarray, progress=None) -> dict[str, np.ndarray]:
     device = _device()
 
     def run(dev):
-        import demucs.apply as dapply
-
         n_models = len(getattr(model, "models", [model]))
-        with _TQDM_LOCK, torch.no_grad():
-            original = dapply.tqdm
-            if progress is not None:
-                dapply.tqdm = _ProgressTqdm(progress, n_models)
-            try:
+        _install_dispatch()
+        _local.cb = _ProgressTqdm(progress, n_models) if progress is not None else None
+        try:
+            with torch.no_grad():
                 return apply_model(model, wav[None], device=dev, shifts=1, split=True, overlap=0.25,
                                    progress=progress is not None, num_workers=0)[0]
-            finally:
-                dapply.tqdm = original
+        finally:
+            _local.cb = None
 
     try:
         out = run(device)

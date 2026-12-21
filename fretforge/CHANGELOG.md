@@ -1,5 +1,11 @@
 # Änderungen
 
+## Stapel: mehrere Songs auf einmal
+- Mehrere Dateien auf die Bühne ziehen oder auswählen: jeder Song bekommt eine Zeile mit eigenem Fortschritt.
+- Einstellbar, wie viele gleichzeitig getrennt werden (1 bis 4). Die App nennt eine Empfehlung nach Arbeitsspeicher.
+- Fertige Songs lassen sich ansehen und bearbeiten, einzeln laden oder alle als ZIP.
+- Weitere Songs können jederzeit nachgeschoben werden.
+
 ## Cover zuverlässiger
 - Findet MusicBrainz für die gewählte Ausgabe kein Bild, werden weitere Ausgaben derselben Aufnahme und die Release-Gruppe probiert.
 - Der Abruf beim Cover Art Archive meldet sich jetzt als Bildabruf, nicht als JSON. Misslingt er, steht der Grund im Protokoll.

@@ -147,3 +147,56 @@ def test_cover_tries_other_releases_and_sends_image_accept():
     assert any("/release/A/front" in p for p, _ in seen)  # erst die gewählte Ausgabe
     assert all("image" in a for _, a in seen)
     assert MusicBrainz(httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(404)))).cover("A") is None
+
+
+def test_limiter_caps_parallel_jobs():
+    import threading
+    import time
+
+    lim = server.Limiter(2)
+    peak, cur, lock = [0], [0], threading.Lock()
+
+    def work():
+        with lim:
+            with lock:
+                cur[0] += 1
+                peak[0] = max(peak[0], cur[0])
+            time.sleep(0.05)
+            with lock:
+                cur[0] -= 1
+
+    ts = [threading.Thread(target=work) for _ in range(6)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert peak[0] == 2
+    lim.set(99)
+    assert lim.limit == server.MAX_PARALLEL
+
+
+def test_settings_and_batch_zip(tmp_path):
+    import zipfile
+
+    c = TestClient(server.app)
+    assert c.post("/api/settings", json={"parallel": 9}).status_code == 400
+    old = server.GATE.limit
+    assert c.post("/api/settings", json={"parallel": 3}).json()["parallel"] == 3
+    server.GATE.set(old)
+
+    class R:
+        sng = b"SNGPKG-fake"
+
+    ids = []
+    for n, (artist, title) in enumerate([("A", "Song"), ("A", "Song")]):
+        job = server.Job(id=f"z{n}", filename="x.flac", dir=tmp_path, stage="done")
+        job.meta.artist, job.meta.title, job.result = artist, title, R()
+        server.JOBS[job.id] = job
+        ids.append(job.id)
+    r = c.get("/api/batch.zip", params={"ids": ",".join(ids)})
+    assert r.status_code == 200
+    out = tmp_path / "o.zip"
+    out.write_bytes(r.content)
+    names = sorted(zipfile.ZipFile(out).namelist())
+    assert names == ["A - Song (2).sng", "A - Song.sng"]  # gleiche Namen werden nicht überschrieben
+    for i in ids:
+        server.JOBS.pop(i, None)
+    assert c.get("/api/batch.zip", params={"ids": "gibtsnicht"}).status_code == 409
