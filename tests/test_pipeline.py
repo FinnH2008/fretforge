@@ -142,3 +142,33 @@ def test_no_solo_in_plain_riff(rock):
     res, _, _ = rock
     assert res.report.solos == []
     assert "E solo" not in res.chart_text
+
+
+def _jpg(color):
+    import subprocess
+
+    return subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color=c={color}:s=64x64", "-frames:v", "1",
+                           "-f", "image2", "-c:v", "mjpeg", "-"], capture_output=True, check=True).stdout
+
+
+def test_text_color_follows_cover():
+    from fretforge.meta.style import accent_color
+
+    red = accent_color(_jpg("red"))
+    blue = accent_color(_jpg("blue"))
+    assert red and red[1:3] > "C0" and red[3:5] < "C0"  # rötlich: viel Rot, wenig Grün
+    assert blue and blue[5:7] > "C0" and blue[1:3] < "C0"
+    assert accent_color(_jpg("gray")) is None  # graue Cover: keine erfundene Farbe
+
+
+def test_sng_has_icon_and_styled_text(rock):
+    _, _, an = rock
+    meta = SongMeta(title="Neon", artist="Demo", album="Alb", cover_jpg=_jpg("red"))
+    res = build_package(an, meta, BuildOptions())
+    pkg = SngPackage.from_bytes(res.sng)
+    assert pkg.metadata["icon"] == "fretforge" and "fretforge.png" in pkg.files
+    assert pkg.files["fretforge.png"][:4] == b"\x89PNG"
+    assert pkg.metadata["name"].startswith("<color=#") and pkg.metadata["name"].endswith("Neon</color>")
+    assert "Demo</color>" in pkg.metadata["artist"] and pkg.metadata["album"] == "Alb"
+    plain = SngPackage.from_bytes(build_package(an, meta, BuildOptions(brand_icon=False, style_text=False)).sng)
+    assert "icon" not in plain.metadata and plain.metadata["name"] == "Neon" and "fretforge.png" not in plain.files

@@ -1,5 +1,9 @@
 # Änderungen
 
+## Logo und Albumfarbe in Clone Hero
+- Jeder Song trägt das FretForge-Logo als Songsymbol (`icon`), ein-/ausschaltbar.
+- Titel und Interpret bekommen die Farbe des Covers (Clone-Hero-Textformat `<color=…>`), ebenfalls ein-/ausschaltbar. Graue Cover bleiben ungefärbt.
+
 ## Stapel: mehrere Songs auf einmal
 - Mehrere Dateien auf die Bühne ziehen oder auswählen: jeder Song bekommt eine Zeile mit eigenem Fortschritt.
 - Einstellbar, wie viele gleichzeitig getrennt werden (1 bis 4). Die App nennt eine Empfehlung nach Arbeitsspeicher.

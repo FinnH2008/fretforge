@@ -330,6 +330,8 @@
     $("#o-five").checked = o.instruments.includes("five");
     $("#o-split").checked = o.split_guitar_audio;
     $("#o-video").checked = o.include_video;
+    $("#o-icon").checked = o.brand_icon !== false;
+    $("#o-style").checked = o.style_text !== false;
     $("#o-video-wrap").hidden = !a.video;
     $("#o-split").closest("label").hidden = !a.separated;
     $$("#inst-seg button").forEach((b) => { b.disabled = !o.instruments.includes(b.dataset.inst); });
@@ -374,7 +376,7 @@
     $$("#mode-seg button").forEach((x) => x.classList.toggle("on", x === b));
     markDirty();
   }));
-  ["#o-ghl", "#o-five", "#o-split", "#o-video"].forEach((s) => $(s).addEventListener("change", () => {
+  ["#o-ghl", "#o-five", "#o-split", "#o-video", "#o-icon", "#o-style"].forEach((s) => $(s).addEventListener("change", () => {
     if (!$("#o-ghl").checked && !$("#o-five").checked) { $(s).checked = true; toast("Mindestens ein Instrument muss an sein."); return; }
     markDirty();
   }));
@@ -390,6 +392,7 @@
       mode: ($("#mode-seg button.on") || {}).dataset?.mode || "auto",
       instruments: [$("#o-ghl").checked && "ghl", $("#o-five").checked && "five"].filter(Boolean),
       split_guitar_audio: $("#o-split").checked, include_video: $("#o-video").checked,
+      brand_icon: $("#o-icon").checked, style_text: $("#o-style").checked,
       refetch_lyrics: state.refetchLyrics,
     };
     $("#rebuild").hidden = true;

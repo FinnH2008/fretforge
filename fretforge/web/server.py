@@ -239,7 +239,8 @@ def _job_json(job: Job) -> dict:
                  "lyrics": ("synced" if job.meta.lyrics and job.meta.lyrics.synced else
                             "plain" if job.meta.lyrics and job.meta.lyrics.plain else "none")},
         "options": {"mode": job.options.mode, "instruments": [i.value for i in job.options.instruments],
-                    "split_guitar_audio": job.options.split_guitar_audio, "include_video": job.options.include_video},
+                    "split_guitar_audio": job.options.split_guitar_audio, "include_video": job.options.include_video,
+                    "brand_icon": job.options.brand_icon, "style_text": job.options.style_text},
         "alternatives": job.guess.alternatives if job.guess else [],
         "guitar_audio": (job.dir / "preview_guitar.opus").exists() and job.stage == "done",
     }
@@ -425,6 +426,8 @@ class RebuildRequest(BaseModel):
     instruments: list[str] | None = None
     split_guitar_audio: bool | None = None
     include_video: bool | None = None
+    brand_icon: bool | None = None
+    style_text: bool | None = None
     refetch_lyrics: bool = False
 
 
@@ -533,6 +536,10 @@ def rebuild(jid: str, req: RebuildRequest):
         job.options.split_guitar_audio = req.split_guitar_audio
     if req.include_video is not None:
         job.options.include_video = req.include_video
+    if req.brand_icon is not None:
+        job.options.brand_icon = req.brand_icon
+    if req.style_text is not None:
+        job.options.style_text = req.style_text
 
     def run():
         try:

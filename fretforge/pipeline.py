@@ -49,6 +49,8 @@ class BuildOptions:
     instruments: tuple[Instrument, ...] = (Instrument.GHL, Instrument.FIVE)
     split_guitar_audio: bool = True  # Gitarre als eigene Spur -> wird bei Fehlern leiser
     include_video: bool = True
+    brand_icon: bool = True  # FretForge-Logo als Songsymbol in Clone Hero
+    style_text: bool = True  # Titel/Interpret in der Farbe des Covers
 
 
 @dataclass
@@ -209,6 +211,17 @@ def build_package(analysis: Analysis, meta: SongMeta, options: BuildOptions | No
     if video:
         # Video läuft ab Songbeginn; vor dem Original liegt die eingefügte Stille
         ini["video_start_time"] = str(-int(round(grid.pad * 1000)))
+    if options.style_text and files.get("album.jpg"):
+        from .meta.style import accent_color, style_fields
+
+        color = accent_color(files["album.jpg"])
+        if color:
+            ini["name"], ini["artist"] = style_fields(ini["name"], ini["artist"], color)
+    if options.brand_icon:
+        icon = Path(__file__).parent / "assets" / "fretforge.png"
+        if icon.is_file():
+            files["fretforge.png"] = icon.read_bytes()
+            ini["icon"] = "fretforge"
     ini.update(meta.extra)
     pkg = SngPackage(metadata={k: v for k, v in ini.items() if v != ""}, files=files)
     p("Fertig", 1.0)

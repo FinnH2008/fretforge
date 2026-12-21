@@ -27,7 +27,8 @@ hidden += collect_submodules("uvicorn") + collect_submodules("sklearn.utils") + 
     "fretforge._build", "httpx", "anyio._backends._asyncio", "websockets", "httptools", "fretforge.web.server",
 ]
 datas += [(str(ROOT / "fretforge" / "web" / "static"), "fretforge/web/static"),
-          (str(ROOT / "fretforge" / "CHANGELOG.md"), "fretforge")]
+          (str(ROOT / "fretforge" / "CHANGELOG.md"), "fretforge"),
+          (str(ROOT / "fretforge" / "assets"), "fretforge/assets")]
 if (BUILD / "models").is_dir():
     datas += [(str(BUILD / "models"), "models")]
 if (BUILD / "ffmpeg").is_dir():

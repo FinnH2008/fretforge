@@ -45,7 +45,7 @@ include = ["fretforge*"]
 
 [tool.setuptools.package-data]
 "fretforge.web" = ["static/*"]
-"fretforge" = ["CHANGELOG.md"]
+"fretforge" = ["CHANGELOG.md", "assets/*.png"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
