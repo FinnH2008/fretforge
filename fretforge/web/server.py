@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import httpx
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -232,8 +232,43 @@ def update_check(force: bool = False):
     return update.check(force=force)
 
 
+def _local_only(req: Request) -> None:
+    """Schützt Endpunkte, die Programme starten: nur von der eigenen Oberfläche, nicht von fremden Webseiten.
+
+    Der eigene Header erzwingt bei fremden Seiten eine CORS-Vorabfrage, die der Server nie bestätigt;
+    Host und Origin schließen DNS-Rebinding aus.
+    """
+    from urllib.parse import urlparse
+
+    local = {"127.0.0.1", "localhost", "::1"}
+    host = urlparse("//" + req.headers.get("host", "")).hostname or ""
+    origin = req.headers.get("origin")
+    if host not in local or (origin and (urlparse(origin).hostname or "") not in local) \
+            or req.headers.get("x-fretforge") != "1":
+        raise HTTPException(403, "Nur aus der FretForge-Oberfläche erlaubt.")
+
+
+@app.post("/api/update/file")
+async def update_from_file(req: Request, file: UploadFile = File(...)):
+    """Update ohne Internet: eine heruntergeladene FretForge-Setup.exe einspielen."""
+    _local_only(req)
+    dest_dir = WORK / "update-file"
+    shutil.rmtree(dest_dir, ignore_errors=True)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / "FretForge-Setup.exe"
+    with open(dest, "wb") as out:
+        while chunk := await file.read(1 << 20):
+            out.write(chunk)
+    try:
+        return update.install_file(dest)
+    except (ValueError, RuntimeError) as exc:
+        shutil.rmtree(dest_dir, ignore_errors=True)
+        raise HTTPException(400, str(exc)) from exc
+
+
 @app.post("/api/update/install")
-def update_install():
+def update_install(req: Request):
+    _local_only(req)
     try:
         return update.start_install()
     except RuntimeError as exc:

@@ -1028,14 +1028,42 @@
       } else {
         box.innerHTML = `<p>Du bist auf dem neuesten Stand${u.current ? ` (Build ${u.current})` : ""}.</p>`;
       }
-    }).catch(() => { box.innerHTML = "<p>Update-Prüfung nicht möglich.</p>"; });
+    }).catch(() => { box.innerHTML = "<p>Update-Prüfung nicht möglich.</p>"; }).finally(addOfflineBox);
+  }
+
+  // Update ohne Internet: heruntergeladene FretForge-Setup.exe auswählen
+  function addOfflineBox() {
+    const box = $("#tab-update");
+    const wrap = document.createElement("div");
+    wrap.className = "offline-box";
+    wrap.innerHTML = `<h4>Ohne Internet aktualisieren</h4>
+      <p class="mb-hint">Lade die neue <code>FretForge-Setup.exe</code> auf einem anderen Rechner herunter, kopiere sie hierher und wähle sie aus.
+      Deinstallieren ist nicht nötig, deine Einstellungen bleiben. Es werden nur neuere Versionen eingespielt.</p>
+      <button class="btn ghost" id="upd-file" type="button">Setup-Datei wählen …</button>
+      <input type="file" id="upd-file-in" accept=".exe" hidden>
+      <p class="mb-hint" id="upd-file-msg"></p>`;
+    box.appendChild(wrap);
+    const input = $("#upd-file-in");
+    $("#upd-file").addEventListener("click", () => input.click());
+    input.addEventListener("change", () => {
+      const f = input.files[0];
+      if (!f) return;
+      const msg = $("#upd-file-msg");
+      if (!confirm(`„${f.name}“ jetzt installieren? FretForge schließt sich dabei und startet neu.\n\nNimm nur Installer aus deiner eigenen, vertrauenswürdigen Quelle.`)) { input.value = ""; return; }
+      msg.textContent = "Datei wird übertragen …";
+      const fd = new FormData();
+      fd.append("file", f);
+      api("/api/update/file", { method: "POST", body: fd, headers: { "X-FretForge": "1" } })
+        .then((r) => { msg.textContent = `Build ${r.build} wird installiert. FretForge startet gleich neu …`; })
+        .catch((e) => { msg.textContent = String(e.message || e); input.value = ""; });
+    });
   }
 
   function startUpdate() {
     const btn = $("#upd-go");
     btn.disabled = true;
     btn.classList.add("busy");
-    api("/api/update/install", { method: "POST" }).then(() => {
+    api("/api/update/install", { method: "POST", headers: { "X-FretForge": "1" } }).then(() => {
       const t = setInterval(() => {
         api("/api/update/status").then((s) => {
           $("#upd-bar").style.width = Math.round((s.progress || 0) * 100) + "%";

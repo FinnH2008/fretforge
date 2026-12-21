@@ -101,10 +101,12 @@ jobs:
         shell: pwsh
         run: |
           $env:FF_VERSION = python -c "import importlib.metadata as m; print(m.version('fretforge'))"
+          $env:FF_BUILD = "${{ github.run_number }}"
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
           & $iscc packaging/fretforge.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup fehlgeschlagen" }
+          python -c "from pathlib import Path; from fretforge.update import installer_build; b = installer_build(Path('dist/FretForge-Setup.exe')); print('Build im Installer:', b); assert b == ${{ github.run_number }}, 'Build-Nummer fehlt in der Setup.exe'"
           Get-ChildItem dist -File | ForEach-Object { "{0}  {1:N0} MB" -f $_.Name, ($_.Length / 1MB) }
 
       - name: Portable ZIP

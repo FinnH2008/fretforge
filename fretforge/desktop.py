@@ -160,6 +160,18 @@ def _main() -> None:
         _prepare_env()
         sys.exit(cli_main(args[1:] if args[0] == "--cli" else args) or 0)
     files = [a for a in args if Path(a).is_file()]
+    setups = [f for f in files if Path(f).suffix.lower() == ".exe" and "setup" in Path(f).name.lower()]
+    if setups:  # FretForge-Setup.exe auf die App gezogen: Update einspielen statt Song bauen
+        _prepare_env()
+        from . import update
+
+        try:
+            print("  Update:", update.install_file(Path(setups[0])))
+        except (ValueError, RuntimeError) as e:
+            print(f"  {e}")
+            sys.exit(1)
+        time.sleep(5)
+        return
     if files:
         sys.exit(run_files(files))
     run_app()

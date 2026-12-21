@@ -128,14 +128,49 @@ def _install() -> None:
         if want and sha.hexdigest() != want:
             dest.unlink(missing_ok=True)
             raise RuntimeError("Prüfsumme des Downloads stimmt nicht – Update abgebrochen.")
-        _set(stage="launch", progress=1.0, message="Installer startet. FretForge schließt sich und öffnet sich neu …")
-        flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
-        subprocess.Popen([str(dest), "/SILENT", "/CLOSEAPPLICATIONS", "/NORESTART"], creationflags=flags,
-                         close_fds=True)
-        threading.Timer(2.0, os._exit, args=(0,)).start()
+        _launch(dest)
     except Exception as exc:
         log.exception("Update fehlgeschlagen")
         _set(stage="error", error=str(exc) or exc.__class__.__name__, message="Update fehlgeschlagen")
+
+
+def _launch(dest: Path) -> None:
+    """Startet den Installer leise und beendet FretForge kurz danach, damit Dateien ersetzt werden können."""
+    _set(stage="launch", progress=1.0, message="Installer startet. FretForge schließt sich und öffnet sich neu …")
+    flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+    subprocess.Popen([str(dest), "/SILENT", "/CLOSEAPPLICATIONS", "/NORESTART"], creationflags=flags, close_fds=True)
+    threading.Timer(2.0, os._exit, args=(0,)).start()
+
+
+# Der Windows-Build schreibt "FretForge Setup Build <N>" in die Versionsinfo des Installers (UTF-16).
+_MARK = "FretForge Setup Build ".encode("utf-16-le")
+_MARK_RE = re.compile(re.escape(_MARK) + rb"((?:\d\x00)+)")
+
+
+def installer_build(path: Path) -> int | None:
+    """Build-Nummer eines FretForge-Installers oder None, wenn es keiner (oder ein sehr alter) ist."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(8 << 20)  # die Versionsinfo liegt im Startprogramm ganz vorn
+    except OSError:
+        return None
+    if head[:2] != b"MZ":
+        return None
+    m = _MARK_RE.search(head)
+    return int(m.group(1).decode("utf-16-le")) if m else None
+
+
+def install_file(path: Path) -> dict:
+    """Update aus einer heruntergeladenen FretForge-Setup.exe, ohne Internet. Prüft vorher, ob sie passt."""
+    if not (buildinfo.FROZEN and os.name == "nt"):
+        raise RuntimeError("Installation aus Datei gibt es nur in der Windows-App. Starte die Setup.exe direkt.")
+    build = installer_build(path)
+    if build is None:
+        raise ValueError("Das ist kein FretForge-Installer (oder ein sehr alter ohne Build-Nummer).")
+    if buildinfo.BUILD and build <= buildinfo.BUILD:
+        raise ValueError(f"Die Datei ist Build {build}, installiert ist schon Build {buildinfo.BUILD}. Nur neuere Versionen werden eingespielt.")
+    _launch(path)
+    return {"build": build}
 
 
 def changelog(path: Path | None = None) -> list[dict]:

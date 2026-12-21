@@ -5,6 +5,10 @@
 #if AppVersion == ""
   #define AppVersion "0.0.0"
 #endif
+#define AppBuild GetEnv("FF_BUILD")
+#if AppBuild == ""
+  #define AppBuild "0"
+#endif
 #ifndef OutName
   #define OutName "FretForge-Setup"
 #endif
@@ -14,6 +18,9 @@ AppId={{6B3F2C1E-8D4A-4F7B-9E2C-F12E0A5D7C31}
 AppName=FretForge
 AppVersion={#AppVersion}
 AppPublisher=FretForge
+; Build-Nummer in der Versionsinfo: daran erkennt die App beim Einspielen aus einer Datei, ob der Installer passt
+VersionInfoVersion={#AppVersion}.{#AppBuild}
+VersionInfoDescription=FretForge Setup Build {#AppBuild}
 DefaultDirName={localappdata}\Programs\FretForge
 DefaultGroupName=FretForge
 DisableProgramGroupPage=yes

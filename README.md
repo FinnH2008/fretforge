@@ -131,6 +131,9 @@ Unter [Releases](https://github.com/FinnH2008/fretforge/releases) liegen `FretFo
 * **Doppelklick:** FretForge öffnet sich im Browser. Das schwarze Fenster offen lassen, zum Beenden schließen.
 * **Songs auf `FretForge.exe` ziehen:** Die `.sng` landet direkt neben dem Song, ohne Browser.
 * **Updates:** Die App prüft beim Start, ob eine neuere Version im Release liegt, und installiert sie auf Wunsch (Info → Update).
+  Ohne Internet: neue `FretForge-Setup.exe` unter Info → Update → „Setup-Datei wählen“ einspielen oder einfach auf `FretForge.exe` ziehen.
+  Auch ein direkter Doppelklick auf die neue Setup.exe aktualisiert über die alte Installation, Deinstallieren ist nie nötig.
+  Die portable Version aktualisierst du, indem du den Ordner `_internal` löschst und die neue ZIP darüber entpackst.
 * Bei Problemen: „Fehlerbericht anzeigen“ oder Info → Protokoll, kopieren und ins Issue einfügen.
 * Die Stem-Trennung läuft auf der CPU: je nach Rechner etwa 1–3 Minuten pro Song.
 * Windows SmartScreen warnt beim ersten Start, weil die EXE nicht signiert ist: „Weitere Informationen“ →

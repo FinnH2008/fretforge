@@ -1,5 +1,10 @@
 # Änderungen
 
+## Update ohne Internet
+- Info → Update → „Setup-Datei wählen“: eine heruntergeladene `FretForge-Setup.exe` einspielen, ohne Deinstallieren. Es werden nur neuere Versionen akzeptiert.
+- Die `FretForge-Setup.exe` kann auch direkt auf `FretForge.exe` gezogen werden.
+- Die Installer tragen jetzt ihre Build-Nummer in der Dateiinfo.
+
 ## Neues Logo
 - Plektrum mit dem 6-Tasten-Griffbrett als App-Symbol, Favicon und Logo in der Kopfzeile.
 

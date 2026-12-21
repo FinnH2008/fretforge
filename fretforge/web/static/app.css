@@ -496,3 +496,5 @@ body.playing .play { opacity: 0; pointer-events: none; transform: translate(-50%
 .news ul { margin: 0; padding-left: 18px; color: var(--mute); font-size: 14px; line-height: 1.55; }
 .news code { background: rgba(255, 255, 255, .08); padding: 1px 5px; border-radius: 5px; }
 @media (max-width: 640px) { .update-pill, #engine .label { display: none; } }
+.offline-box { margin-top: 22px; padding-top: 14px; border-top: 1px dashed var(--line); }
+.offline-box h4 { margin: 0 0 4px; font: 800 14px var(--display); }

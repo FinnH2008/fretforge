@@ -87,3 +87,45 @@ def test_failed_job_carries_report(tmp_path):
     assert "FretForge-Fehlerbericht" in data["report"] and "Traceback" in data["report"]
     assert "Layla" not in data["report"]  # Dateiname bleibt privat
     server.JOBS.pop("t1", None)
+
+
+def _fake_installer(tmp_path, build, with_marker=True, mz=True):
+    body = (b"MZ" if mz else b"XX") + b"\0" * 5000
+    if with_marker:
+        body += "FretForge Setup Build ".encode("utf-16-le") + str(build).encode("utf-16-le")
+    f = tmp_path / "FretForge-Setup.exe"
+    f.write_bytes(body + b"\0" * 5000)
+    return f
+
+
+def test_installer_build_is_read(tmp_path):
+    assert update.installer_build(_fake_installer(tmp_path, 123)) == 123
+    assert update.installer_build(_fake_installer(tmp_path, 5, with_marker=False)) is None
+    assert update.installer_build(_fake_installer(tmp_path, 5, mz=False)) is None
+
+
+def test_install_file_checks_build(tmp_path, monkeypatch):
+    import pytest
+
+    launched = []
+    monkeypatch.setattr(update, "_launch", lambda p: launched.append(p))
+    monkeypatch.setattr(buildinfo, "FROZEN", True)
+    monkeypatch.setattr(update.os, "name", "nt")
+    monkeypatch.setattr(buildinfo, "BUILD", 10)
+    with pytest.raises(ValueError, match="kein FretForge-Installer"):
+        update.install_file(_fake_installer(tmp_path, 5, with_marker=False))
+    with pytest.raises(ValueError, match="schon Build 10"):
+        update.install_file(_fake_installer(tmp_path, 10))
+    assert update.install_file(_fake_installer(tmp_path, 11)) == {"build": 11}
+    assert len(launched) == 1
+
+
+def test_file_update_rejects_foreign_pages():
+    c = TestClient(server.app)
+    files = {"file": ("x.exe", b"MZ")}
+    assert c.post("/api/update/file", files=files).status_code == 403  # ohne eigenen Header
+    h = {"X-FretForge": "1", "Origin": "https://boese.example"}
+    assert c.post("/api/update/file", files=files, headers=h).status_code == 403
+    assert c.post("/api/update/file", files=files, headers={"X-FretForge": "1", "Host": "evil.example"}).status_code == 403
+    ok = c.post("/api/update/file", files=files, headers={"X-FretForge": "1", "Host": "127.0.0.1:8765"})
+    assert ok.status_code == 400  # Host passt, aber hier läuft keine Windows-App
