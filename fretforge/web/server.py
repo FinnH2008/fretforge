@@ -298,7 +298,9 @@ def batch_zip(ids: str):
     if not jobs:
         raise HTTPException(409, "Noch nichts fertig")
     WORK.mkdir(parents=True, exist_ok=True)
-    tmp = Path(tempfile.mkstemp(suffix=".zip", dir=WORK)[1])
+    fd, name = tempfile.mkstemp(suffix=".zip", dir=WORK)
+    os.close(fd)  # unter Windows lässt sich eine offene Datei weder füllen noch löschen
+    tmp = Path(name)
     used: set[str] = set()
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED) as zf:
         for job in jobs:
