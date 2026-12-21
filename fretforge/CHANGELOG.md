@@ -1,5 +1,11 @@
 # Änderungen
 
+## Richtiges Programmfenster
+- FretForge öffnet sich jetzt in einem eigenen Fenster statt im Browser, ohne schwarzes Konsolenfenster.
+- Speichern der `.sng` und des ZIPs läuft über den normalen Speichern-Dialog.
+- Für die Fehlersuche gibt es `FretForge-Konsole.exe` (mit Konsole und Banner). Meldungen der Fenster-App stehen in `%LOCALAPPDATA%\FretForge\fretforge.log`.
+- Fehlt Windows das Edge-WebView2, öffnet sich wie früher der Browser.
+
 ## Logo und Albumfarbe in Clone Hero
 - Jeder Song trägt das FretForge-Logo als Songsymbol (`icon`), ein-/ausschaltbar.
 - Titel und Interpret bekommen die Farbe des Covers (Clone-Hero-Textformat `<color=…>`), ebenfalls ein-/ausschaltbar. Graue Cover bleiben ungefärbt.

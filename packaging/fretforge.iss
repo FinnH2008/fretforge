@@ -51,6 +51,7 @@ Source: "..\dist\FretForge\*"; DestDir: "{app}"; Flags: ignoreversion recursesub
 [Icons]
 Name: "{autoprograms}\FretForge"; Filename: "{app}\FretForge.exe"
 Name: "{autodesktop}\FretForge"; Filename: "{app}\FretForge.exe"; Tasks: desktopicon
+Name: "{autoprograms}\FretForge (Konsole)"; Filename: "{app}\FretForge-Konsole.exe"
 
 [Run]
 Filename: "{app}\FretForge.exe"; Description: "{cm:LaunchProgram,FretForge}"; Flags: nowait postinstall

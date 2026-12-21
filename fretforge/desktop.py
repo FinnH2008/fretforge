@@ -34,7 +34,50 @@ def _data_dir() -> Path:
     return d
 
 
+def _redirect_without_console() -> None:
+    """Die Fenster-App hat keine Konsole: Ausgaben landen in einer Logdatei statt zu einem Absturz zu führen."""
+    if sys.stdout is not None and sys.stderr is not None:
+        return
+    log = _data_dir() / "fretforge.log"
+    try:
+        if log.exists() and log.stat().st_size > 1_000_000:
+            log.unlink()
+        fh = open(log, "a", encoding="utf-8", errors="replace", buffering=1)
+    except OSError:
+        fh = open(os.devnull, "w")
+    sys.stdout = sys.stdout or fh
+    sys.stderr = sys.stderr or fh
+
+
+def _attach_console() -> None:
+    """Songs auf die Fenster-App ziehen: Für den Fortschritt ein Konsolenfenster öffnen."""
+    if os.name != "nt" or not getattr(sys, "frozen", False):
+        return
+    try:
+        import ctypes
+
+        if ctypes.windll.kernel32.GetConsoleWindow() == 0 and ctypes.windll.kernel32.AllocConsole():
+            sys.stdout = open("CONOUT$", "w", encoding="utf-8", errors="replace", buffering=1)
+            sys.stderr = sys.stdout
+            sys.stdin = open("CONIN$", "r", encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
+
+def _message_box(title: str, text: str) -> None:
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            ctypes.windll.user32.MessageBoxW(0, text, title, 0x10)
+            return
+        except Exception:
+            pass
+    print(f"{title}\n{text}")
+
+
 def _prepare_env() -> None:
+    _redirect_without_console()
     for stream in (sys.stdout, sys.stderr):  # Windows-Konsolen ohne UTF-8 sollen an ♪ und ✔ nicht scheitern
         try:
             stream.reconfigure(errors="replace")
@@ -83,10 +126,41 @@ def _banner(url: str) -> None:
     print(buildinfo.banner(url))
 
 
-def run_app() -> None:
+def _open_window(url: str, test: bool = False) -> bool:
+    """Öffnet die Oberfläche in einem eigenen Programmfenster (Edge WebView2). False, wenn das nicht geht."""
+    if os.environ.get("FRETFORGE_BROWSER") == "1":
+        return False
+    try:
+        import webview
+    except Exception:
+        return False
+    result = {"ok": False}
+    try:
+        webview.settings["ALLOW_DOWNLOADS"] = True  # .sng und ZIP: Speichern-Dialog statt Browser-Download
+        win = webview.create_window("FretForge", url, width=1360, height=880, min_size=(980, 660),
+                                    background_color="#07040f", hidden=test, text_select=True)
+
+        def selftest():
+            win.events.loaded.wait(30)
+            title = win.evaluate_js("document.title") or ""
+            print("Fenstertest:", title)
+            result["ok"] = "FretForge" in title
+            win.destroy()
+
+        webview.start(selftest if test else None, gui="edgechromium" if os.name == "nt" else None,
+                      private_mode=False, storage_path=str(_data_dir() / "webview"))
+    except Exception as exc:  # z. B. WebView2 fehlt: dann eben im Browser
+        print(f"  Programmfenster nicht möglich ({exc.__class__.__name__}: {exc}), öffne den Browser.")
+        return False
+    return result["ok"] if test else True
+
+
+def run_app(test_window: bool = False) -> None:
     _prepare_env()
-    if _is_ours(PREFERRED_PORT):  # läuft schon: nur den Browser öffnen
-        webbrowser.open(f"http://127.0.0.1:{PREFERRED_PORT}/")
+    if _is_ours(PREFERRED_PORT):  # läuft schon: nur ein weiteres Fenster darauf öffnen
+        url = f"http://127.0.0.1:{PREFERRED_PORT}/"
+        if not _open_window(url):
+            webbrowser.open(url)
         return
     import logging
 
@@ -99,19 +173,31 @@ def run_app() -> None:
     _banner(url)
     logging.basicConfig(level=logging.WARNING, format="  %(message)s")
 
-    def open_when_ready():
-        for _ in range(200):
-            if _is_ours(port):
-                webbrowser.open(url)
-                return
-            time.sleep(0.1)
+    class Server(uvicorn.Server):
+        def install_signal_handlers(self):  # läuft nicht im Hauptthread
+            pass
 
-    threading.Thread(target=open_when_ready, daemon=True).start()
-    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
+    server = Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    for _ in range(300):
+        if _is_ours(port):
+            break
+        time.sleep(0.1)
+    if test_window:
+        ok = _open_window(url, test=True)
+        server.should_exit = True
+        sys.exit(0 if ok else 1)
+    if not _open_window(url):
+        webbrowser.open(url)
+        thread.join()  # Browser-Betrieb: Konsole offen lassen, Schließen beendet die App
+        return
+    server.should_exit = True  # Fenster zu = App beendet
 
 
 def run_files(files: list[str]) -> int:
     _prepare_env()
+    _attach_console()
     from .cli import main as cli_main
 
     code = 0
@@ -142,8 +228,11 @@ def main() -> None:
 
         from . import diagnostics
 
+        report = diagnostics.build_report("Absturz beim Start", traceback.format_exc())
         print("\n  FretForge ist abgestürzt. Diesen Bericht bitte weitergeben:\n")
-        print(diagnostics.build_report("Absturz beim Start", traceback.format_exc()))
+        print(report)
+        if getattr(sys, "frozen", False) and not (sys.stdin and sys.stdin.isatty()):
+            _message_box("FretForge ist abgestürzt", f"{report[-1500:]}\n\nDer vollständige Bericht steht in\n{_data_dir() / 'fretforge.log'}")
         if getattr(sys, "frozen", False) and sys.stdin and sys.stdin.isatty():
             try:
                 input("\n  Enter drücken zum Schließen …")
@@ -158,7 +247,14 @@ def _main() -> None:
         from .cli import main as cli_main
 
         _prepare_env()
+        _attach_console()
         sys.exit(cli_main(args[1:] if args[0] == "--cli" else args) or 0)
+    if args and args[0] == "--window-test":
+        run_app(test_window=True)
+        return
+    if "--browser" in args:  # Notausgang: im Browser statt im Programmfenster
+        os.environ["FRETFORGE_BROWSER"] = "1"
+        args = [a for a in args if a != "--browser"]
     files = [a for a in args if Path(a).is_file()]
     setups = [f for f in files if Path(f).suffix.lower() == ".exe" and "setup" in Path(f).name.lower()]
     if setups:  # FretForge-Setup.exe auf die App gezogen: Update einspielen statt Song bauen
@@ -169,6 +265,7 @@ def _main() -> None:
             print("  Update:", update.install_file(Path(setups[0])))
         except (ValueError, RuntimeError) as e:
             print(f"  {e}")
+            _message_box("Update nicht möglich", str(e))
             sys.exit(1)
         time.sleep(5)
         return

@@ -130,7 +130,8 @@ Soli gesetzt, weil dann unklar ist, wer gerade spielt. Lieber ein Solo zu wenig 
 Unter [Releases](https://github.com/FinnH2008/fretforge/releases) liegen `FretForge-Setup.exe` (Installer, ohne Adminrechte) und `FretForge-portable.zip`
 (entpacken, `FretForge.exe` starten). ffmpeg und das Demucs-Modell sind dabei, sonst muss nichts installiert werden.
 
-* **Doppelklick:** FretForge öffnet sich im Browser. Das schwarze Fenster offen lassen, zum Beenden schließen.
+* **Doppelklick:** FretForge öffnet sich in einem eigenen Programmfenster (Edge WebView2, bei Windows 10/11 dabei). Fenster schließen beendet die App. Fehlt WebView2, öffnet sich stattdessen der Browser.
+* **`FretForge-Konsole.exe`** startet dasselbe mit Konsolenfenster, Banner und Meldungen. Gut für die Fehlersuche. Die Fenster-App schreibt ihr Protokoll nach `%LOCALAPPDATA%\FretForge\fretforge.log`.
 * **Songs auf `FretForge.exe` ziehen:** Die `.sng` landet direkt neben dem Song, ohne Browser.
 * **Updates:** Die App prüft beim Start, ob eine neuere Version im Release liegt, und installiert sie auf Wunsch (Info → Update).
   Ohne Internet: neue `FretForge-Setup.exe` unter Info → Update → „Setup-Datei wählen“ einspielen oder einfach auf `FretForge.exe` ziehen.

@@ -90,12 +90,20 @@ jobs:
         run: |
           python -c "from tests.synth import make_song; import soundfile as sf; m,_,_=make_song(bpm=128,bars=12); sf.write('smoke.wav', m.T, 44100)"
           $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notlike '*build\ffmpeg*' }) -join ';'
-          & dist/FretForge/FretForge.exe --cli smoke.wav --offline -o smoke-out
+          & dist/FretForge/FretForge-Konsole.exe --cli smoke.wav --offline -o smoke-out
           if ($LASTEXITCODE -ne 0) { throw "EXE-Lauf fehlgeschlagen" }
           if (-not (Test-Path "smoke-out/*.sng")) { throw "keine .sng erzeugt" }
           Get-ChildItem smoke-out
           Remove-Item -Recurse -Force build/pyi
           "{0:N0} MB" -f ((Get-ChildItem -Recurse dist/FretForge | Measure-Object Length -Sum).Sum / 1MB)
+
+      - name: Programmfenster prüfen (WebView2)
+        shell: pwsh
+        continue-on-error: true  # schlägt es fehl, fällt die App auf den Browser zurück; Ergebnis steht im Log
+        run: |
+          $p = Start-Process -FilePath dist/FretForge/FretForge-Konsole.exe -ArgumentList "--window-test" -PassThru -Wait -NoNewWindow
+          "Exitcode: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw "Programmfenster lässt sich nicht öffnen" }
 
       - name: Installer bauen (Inno Setup)
         shell: pwsh

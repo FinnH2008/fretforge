@@ -14,7 +14,7 @@ ROOT = Path(SPECPATH).parent
 BUILD = ROOT / "build"
 
 datas, binaries, hidden = [], [], []
-for pkg in ("librosa", "demucs", "lazy_loader", "soundfile", "julius", "openunmix", "dora"):
+for pkg in ("librosa", "demucs", "lazy_loader", "soundfile", "julius", "openunmix", "dora", "webview", "pythonnet", "clr_loader"):
     try:
         d, b, h = collect_all(pkg)
     except Exception:
@@ -24,7 +24,7 @@ for pkg in ("librosa", "demucs", "lazy_loader", "soundfile", "julius", "openunmi
     hidden += h
 hidden += collect_submodules("uvicorn") + collect_submodules("sklearn.utils") + [
     "sklearn.cluster", "sklearn.decomposition", "sklearn.neighbors", "fastapi", "multipart", "python_multipart",
-    "fretforge._build", "httpx", "anyio._backends._asyncio", "websockets", "httptools", "fretforge.web.server",
+    "fretforge._build", "webview.platforms.edgechromium", "clr", "httpx", "anyio._backends._asyncio", "websockets", "httptools", "fretforge.web.server",
 ]
 datas += [(str(ROOT / "fretforge" / "web" / "static"), "fretforge/web/static"),
           (str(ROOT / "fretforge" / "CHANGELOG.md"), "fretforge"),
@@ -45,14 +45,10 @@ a = Analysis(
     noarchive=False,
 )
 pyz = PYZ(a.pure)
-exe = EXE(
-    pyz,
-    a.scripts,
-    [],
-    exclude_binaries=True,
-    name="FretForge",
-    icon=str(ROOT / "packaging" / "fretforge.ico"),
-    console=True,  # das Konsolenfenster zeigt Status und beendet die App beim Schließen
-    upx=False,
-)
-coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="FretForge")
+ICON = str(ROOT / "packaging" / "fretforge.ico")
+# Zwei Starter, ein gemeinsamer Programmordner:
+#   FretForge.exe          Programmfenster ohne Konsole (normaler Start)
+#   FretForge-Konsole.exe  mit Konsole, zeigt Banner und Meldungen (zur Fehlersuche)
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="FretForge", icon=ICON, console=False, upx=False)
+exe_console = EXE(pyz, a.scripts, [], exclude_binaries=True, name="FretForge-Konsole", icon=ICON, console=True, upx=False)
+coll = COLLECT(exe, exe_console, a.binaries, a.datas, strip=False, upx=False, name="FretForge")
