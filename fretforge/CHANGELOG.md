@@ -1,5 +1,11 @@
 # Änderungen
 
+## Songverwaltung
+- Oben „Songs“: Clone-Hero-Songordner wählen (Vorschläge, Ordner-Dialog). Fertige Songs landen automatisch in einem Unterordner „FretForge“, wenn du das willst.
+- Im Editor: „In Clone Hero speichern“, bei Änderungen „Änderungen speichern“. Im Stapel: „Alle in Clone Hero speichern“.
+- Liste aller Songs im Ordner mit Cover, Suche, „Zeigen“ im Explorer und „Löschen“.
+- Eigene frühere Fassungen werden ersetzt, fremde Dateien nie überschrieben. Beim Umbenennen verschwindet die alte Fassung.
+
 ## Richtiges Programmfenster
 - FretForge öffnet sich jetzt in einem eigenen Fenster statt im Browser, ohne schwarzes Konsolenfenster.
 - Speichern der `.sng` und des ZIPs läuft über den normalen Speichern-Dialog.

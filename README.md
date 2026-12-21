@@ -30,6 +30,7 @@ Aus jeder Audio- oder Videodatei ein fertiger Clone-Hero-Song: Chart, Audio, Cov
 - **Auch ohne Gitarre spielbar:** Pro Abschnitt wählt FretForge zwischen Gitarre, Lead (Synth, Klavier, Gesang) und Groove aus Schlagzeug und Bass. Pop, Elektro und Hip-Hop funktionieren damit ebenfalls.
 - **Spielbar statt wild:** Feste Regeln je Schwierigkeit, ein Validator prüft jede Spur. Barré-Akkorde (schwarz und weiß zugleich) sind selten und nur auf Expert.
 - **Soli, Star Power, Haltenoten** werden gesetzt.
+- **Songverwaltung:** Ausgabeordner (z. B. dein Clone-Hero-Songordner) wählen, fertige Songs werden direkt dort abgelegt. Liste mit Cover, Suche und Löschen.
 - **Stapel:** Viele Songs auf einmal reinziehen, 1 bis 4 gleichzeitig trennen lassen, am Ende alle als ZIP laden.
 - **Eigener Look in Clone Hero:** FretForge-Logo als Songsymbol und Titel/Interpret in der Farbe des Albumcovers (beides abschaltbar).
 - **Vorschau im Browser:** Notenbahn mit Musik, Songinfos und Cover vor dem Export ändern, falschen Song per MusicBrainz-Suche korrigieren.

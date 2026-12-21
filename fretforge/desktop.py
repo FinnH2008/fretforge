@@ -126,6 +126,17 @@ def _banner(url: str) -> None:
     print(buildinfo.banner(url))
 
 
+class _DesktopApi:
+    """Wird dem Seitenskript als window.pywebview.api angeboten: Dinge, die nur ein echtes Fenster kann."""
+
+    def pick_folder(self, start: str = "") -> str:
+        import webview
+
+        kind = getattr(getattr(webview, "FileDialog", None), "FOLDER", None) or getattr(webview, "FOLDER_DIALOG")
+        res = webview.windows[0].create_file_dialog(kind, directory=start or "")
+        return str(res[0]) if res else ""
+
+
 def _open_window(url: str, test: bool = False) -> bool:
     """Öffnet die Oberfläche in einem eigenen Programmfenster (Edge WebView2). False, wenn das nicht geht."""
     if os.environ.get("FRETFORGE_BROWSER") == "1":
@@ -138,7 +149,7 @@ def _open_window(url: str, test: bool = False) -> bool:
     try:
         webview.settings["ALLOW_DOWNLOADS"] = True  # .sng und ZIP: Speichern-Dialog statt Browser-Download
         win = webview.create_window("FretForge", url, width=1360, height=880, min_size=(980, 660),
-                                    background_color="#07040f", hidden=test, text_select=True)
+                                    background_color="#07040f", hidden=test, text_select=True, js_api=_DesktopApi())
 
         def selftest():
             win.events.loaded.wait(30)

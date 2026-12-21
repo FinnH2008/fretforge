@@ -28,6 +28,7 @@
       <div class="status-pill" id="engine" title="Stem-Trennung">
         <span class="dot"></span><span class="label">verbinde …</span>
       </div>
+      <button class="info-btn" id="lib-open" type="button" title="Ausgabeordner und fertige Songs"><span>Songs</span><i class="attn" id="lib-attn" hidden></i></button>
       <button class="info-btn" id="info-open" type="button" title="Version, Neuigkeiten, Protokoll">
         <span id="build-label">Info</span>
       </button>
@@ -111,6 +112,7 @@
         </div>
         <ul class="batch-list" id="batch-list"></ul>
         <div class="batch-actions">
+          <button class="btn" id="batch-save" type="button" hidden>Alle in Clone Hero speichern</button>
           <a class="btn" id="batch-zip" href="#" hidden>Alle fertigen als ZIP laden</a>
           <button class="btn ghost" id="batch-add" type="button">＋ Weitere Songs</button>
           <button class="btn ghost" id="batch-end" type="button">Stapel beenden</button>
@@ -228,6 +230,7 @@
           <span class="btn-top">Auf die Bühne</span>
           <span class="btn-sub" id="dl-sub">.sng herunterladen</span>
         </a>
+        <button class="btn ghost" id="save-lib" type="button">In Clone Hero speichern</button>
         <button class="btn ghost" id="again">＋ Nächster Song</button>
       </aside>
     </section>
@@ -271,6 +274,40 @@
       <div class="mb-hint" id="mb-hint">Danach werden Infos, Cover und Songtext neu geholt und der Chart neu gebaut.</div>
       <ul class="mb-results" id="mb-results"></ul>
     </form>
+  </dialog>
+  <dialog class="mb-dialog info-dialog lib-dialog" id="lib-dialog">
+    <div class="mb-form">
+      <div class="mb-head">
+        <div>
+          <div class="mb-kicker">Songverwaltung</div>
+          <h3>Ausgabeordner &amp; Songs</h3>
+        </div>
+        <button class="mb-close" id="lib-close" type="button" aria-label="Schließen">✕</button>
+      </div>
+      <div class="lib-setup">
+        <label class="field"><span>Clone-Hero-Songordner</span>
+          <div class="lib-row">
+            <input id="lib-dir" autocomplete="off" placeholder="z. B. C:\Users\Name\Clone Hero\Songs">
+            <button class="btn ghost" id="lib-pick" type="button" hidden>Ordner wählen …</button>
+          </div>
+        </label>
+        <div class="lib-chips" id="lib-chips"></div>
+        <div class="lib-row2">
+          <label class="field"><span>Unterordner</span><input id="lib-sub" autocomplete="off" placeholder="FretForge"></label>
+          <label class="toggle"><input type="checkbox" id="lib-auto" checked><span></span>Fertige Songs automatisch speichern</label>
+        </div>
+        <div class="lib-row">
+          <button class="btn" id="lib-apply" type="button">Übernehmen</button>
+          <button class="btn ghost" id="lib-reveal" type="button">Ordner öffnen</button>
+          <span class="mb-hint" id="lib-msg"></span>
+        </div>
+      </div>
+      <div class="lib-listhead">
+        <h4 id="lib-count">Songs</h4>
+        <input id="lib-filter" type="search" placeholder="Suchen …" autocomplete="off">
+      </div>
+      <ul class="lib-list" id="lib-list"></ul>
+    </div>
   </dialog>
   <dialog class="mb-dialog info-dialog" id="info-dialog">
     <div class="mb-form">

@@ -345,6 +345,8 @@
     renderRating((r.rating || {})[state.inst] ?? 0);
     $("#dl-sub").textContent = `.sng herunterladen · ${(r.size / 1048576).toFixed(1)} MB`;
     $("#download").href = `/api/jobs/${job.id}/download`;
+    updateSaveButton(job);
+    if (first && job.saved) toast(`Gespeichert in Clone Hero: ${job.saved}`);
     $("#dl-progress").style.width = "0%";
     $("#download").classList.remove("busy");
     state.dirty = false;
@@ -961,6 +963,105 @@
   }
   requestAnimationFrame(frame);
 
+  // ------------------------------------------------------------------ Songverwaltung: Ausgabeordner, Liste
+  const GUARD = { "X-FretForge": "1" };
+  const libDialog = $("#lib-dialog");
+  let lib = { configured: false, settings: { output_dir: "", subfolder: "FretForge", auto_save: true }, songs: [], candidates: [], folder: "" };
+  const nativePicker = () => window.pywebview && window.pywebview.api && window.pywebview.api.pick_folder;
+
+  function loadLib() {
+    return api("/api/library").then((d) => { lib = d; renderLib(); return d; }).catch(() => lib);
+  }
+  const fmtSize = (b) => b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
+  const fmtDate = (t) => new Date(t * 1000).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" });
+
+  function renderLib() {
+    $("#lib-attn").hidden = lib.configured;
+    $("#lib-dir").value = lib.settings.output_dir || "";
+    $("#lib-sub").value = lib.settings.subfolder ?? "FretForge";
+    $("#lib-auto").checked = lib.settings.auto_save !== false;
+    $("#lib-pick").hidden = !nativePicker();
+    $("#lib-reveal").hidden = !lib.configured;
+    $("#lib-chips").innerHTML = (lib.candidates || []).map((c) => `<button type="button" class="chip pick" data-dir="${esc(c)}">${esc(c)}</button>`).join("");
+    $$("#lib-chips .pick").forEach((b) => b.addEventListener("click", () => { $("#lib-dir").value = b.dataset.dir; }));
+    updateSaveButton(state.job);
+    renderLibList();
+  }
+
+  function renderLibList() {
+    const q = $("#lib-filter").value.trim().toLowerCase();
+    const songs = (lib.songs || []).filter((s) => !q || `${s.name} ${s.artist} ${s.album}`.toLowerCase().includes(q));
+    $("#lib-count").textContent = lib.configured ? `${lib.songs.length} Song${lib.songs.length === 1 ? "" : "s"} in „${lib.settings.subfolder || "Ausgabeordner"}“` : "Songs";
+    const ul = $("#lib-list");
+    if (!lib.configured) { ul.innerHTML = "<li class='lib-empty'>Wähle oben deinen Clone-Hero-Songordner. Danach landen fertige Songs direkt dort.</li>"; return; }
+    if (!songs.length) { ul.innerHTML = `<li class='lib-empty'>${lib.songs.length ? "Keine Treffer." : "Noch keine Songs in diesem Ordner."}</li>`; return; }
+    ul.innerHTML = songs.map((s, i) => `<li class="lib-item" data-i="${i}">
+      <div class="lib-thumb">${s.cover ? `<img loading="lazy" alt="" src="/api/library/cover?path=${encodeURIComponent(s.path)}&v=${s.mtime}">` : ""}</div>
+      <div class="lib-text"><b>${esc(s.name)}</b><span>${esc(s.artist)}</span>
+        <small>${[s.album, s.year, s.ghl ? "6-Bund" : "", s.five ? "5-Bund" : "", s.lyrics ? "Text" : "", fmtSize(s.size), fmtDate(s.mtime), s.ours ? "" : "nicht von FretForge"].filter(Boolean).map(esc).join(" · ")}</small></div>
+      <div class="lib-actions"><button class="btn ghost small" data-act="show" type="button">Zeigen</button>
+        <button class="btn ghost small danger" data-act="del" type="button">Löschen</button></div></li>`).join("");
+    $$("#lib-list .lib-item").forEach((li) => {
+      const s = songs[Number(li.dataset.i)];
+      $('[data-act="show"]', li).addEventListener("click", () => api("/api/library/reveal", { method: "POST", headers: { ...GUARD, "Content-Type": "application/json" }, body: JSON.stringify({ path: s.path }) }).catch((e) => toast(String(e.message || e))));
+      $('[data-act="del"]', li).addEventListener("click", async () => {
+        if (!confirm(`„${s.artist ? s.artist + " – " : ""}${s.name}“ aus dem Ordner löschen?\n\nDie Datei wird endgültig entfernt.`)) return;
+        try { lib = await api("/api/library/song?path=" + encodeURIComponent(s.path), { method: "DELETE", headers: GUARD }); renderLib(); toast("Gelöscht."); }
+        catch (e) { toast(String(e.message || e)); }
+      });
+    });
+  }
+  $("#lib-filter").addEventListener("input", renderLibList);
+
+  function openLib() {
+    if (!libDialog.open) libDialog.showModal();
+    $("#lib-msg").textContent = "";
+    loadLib();
+  }
+  $("#lib-open").addEventListener("click", openLib);
+  $("#lib-close").addEventListener("click", () => libDialog.close());
+  libDialog.addEventListener("click", (e) => { if (e.target === libDialog) libDialog.close(); });
+  $("#lib-pick").addEventListener("click", async () => {
+    try { const d = await window.pywebview.api.pick_folder($("#lib-dir").value); if (d) $("#lib-dir").value = d; } catch (_) { /* abgebrochen */ }
+  });
+  $("#lib-apply").addEventListener("click", async () => {
+    const msg = $("#lib-msg");
+    try {
+      lib = await api("/api/library/settings", { method: "POST", headers: { ...GUARD, "Content-Type": "application/json" },
+        body: JSON.stringify({ output_dir: $("#lib-dir").value, subfolder: $("#lib-sub").value, auto_save: $("#lib-auto").checked }) });
+      renderLib();
+      msg.textContent = "Gespeichert.";
+      if (state.batch) updateBatchSummary();
+    } catch (e) { msg.textContent = String(e.message || e); }
+  });
+  $("#lib-reveal").addEventListener("click", () => api("/api/library/reveal", { method: "POST", headers: { ...GUARD, "Content-Type": "application/json" }, body: "{}" }).catch((e) => toast(String(e.message || e))));
+
+  function updateSaveButton(job) {
+    const b = $("#save-lib");
+    if (!b) return;
+    if (!lib.configured) { b.textContent = "📁 Ordner wählen & speichern"; return; }
+    if (job && job.saved && !job.saved_stale) b.textContent = "✓ Gespeichert · im Ordner zeigen";
+    else if (job && job.saved) b.textContent = "Änderungen in Clone Hero speichern";
+    else b.textContent = "In Clone Hero speichern";
+  }
+  $("#save-lib").addEventListener("click", async () => {
+    const job = state.job;
+    if (!lib.configured) return openLib();
+    if (!job) return;
+    try {
+      if (job.saved && !job.saved_stale) {
+        await api("/api/library/reveal", { method: "POST", headers: { ...GUARD, "Content-Type": "application/json" }, body: JSON.stringify({ path: job.saved }) });
+        return;
+      }
+      if (state.dirty) { await rebuild(); }
+      const r = await api(`/api/jobs/${state.jobId}/save`, { method: "POST", headers: GUARD });
+      state.job = await api(`/api/jobs/${state.jobId}`);
+      updateSaveButton(state.job);
+      toast(`Gespeichert: ${r.name}`);
+    } catch (e) { toast(String(e.message || e)); }
+  });
+  loadLib();
+
   // ------------------------------------------------------------------ Stapel: mehrere Songs gleichzeitig
   state.batch = null;
 
@@ -1020,7 +1121,8 @@
     const m = item.job ? item.job.meta : null;
     $(".brow-name", li).textContent = item.status === "done" && m && (m.title || m.artist)
       ? `${m.artist ? m.artist + " – " : ""}${m.title}` : item.name;
-    $(".brow-msg", li).textContent = item.status === "done" ? "Fertig" : item.msg;
+    $(".brow-msg", li).textContent = item.status === "done"
+      ? (item.job && item.job.saved ? "Fertig · in Clone Hero gespeichert ✓" : "Fertig") : item.msg;
     $(".brow-bar i", li).style.width = `${item.pct}%`;
     $(".brow-pct", li).textContent = item.status === "error" ? "!" : item.status === "done" ? "✓" : `${item.pct} %`;
     const act = $(".brow-actions", li);
@@ -1060,6 +1162,10 @@
     zip.hidden = done.length < 2;
     zip.href = `/api/batch.zip?ids=${done.map((i) => i.id).join(",")}`;
     zip.textContent = `Alle ${done.length} fertigen als ZIP laden`;
+    const sv = $("#batch-save");
+    const unsaved = done.filter((i) => !(i.job && i.job.saved));
+    sv.hidden = !done.length || !unsaved.length;
+    sv.textContent = lib.configured ? `${unsaved.length} in Clone Hero speichern` : "Ordner wählen & speichern";
   }
 
   async function runUploads() {
@@ -1145,6 +1251,16 @@
   }
 
   $("#batch-add").addEventListener("click", () => fileInput.click());
+  $("#batch-save").addEventListener("click", async () => {
+    if (!lib.configured) return openLib();
+    const ids = state.batch.items.filter((i) => i.status === "done").map((i) => i.id);
+    try {
+      const r = await api("/api/batch/save", { method: "POST", headers: { ...GUARD, "Content-Type": "application/json" }, body: JSON.stringify({ ids }) });
+      toast(`${r.saved} Song${r.saved === 1 ? "" : "s"} in Clone Hero gespeichert.`);
+      for (const item of state.batch.items) if (item.status === "done") { item.job = await api(`/api/jobs/${item.id}`); paintRow(item); }
+      updateBatchSummary();
+    } catch (e) { toast(String(e.message || e)); }
+  });
   $("#batch-end").addEventListener("click", () => {
     if (!confirm("Stapel beenden? Nicht heruntergeladene Songs gehen verloren.")) return;
     const b = state.batch;

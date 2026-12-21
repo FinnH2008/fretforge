@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .. import buildinfo, diagnostics, update
+from .. import buildinfo, diagnostics, library, update
 from ..audio import io as aio
 from ..audio.separation import demucs_available, device_info
 from ..charting.events import MODES
@@ -49,6 +49,9 @@ class Job:
     message: str = "Wartet …"
     error: str = ""
     trace: str = ""
+    saved: str = ""  # Pfad der in den Ausgabeordner gespeicherten .sng
+    saved_stale: bool = False  # nach dem Speichern wurde neu gebaut
+    save_error: str = ""
     created: float = field(default_factory=time.time)
     analysis: Analysis | None = None
     meta: SongMeta = field(default_factory=SongMeta)
@@ -191,7 +194,28 @@ def _build(job: Job):
         (job.dir / "preview_guitar.opus").unlink(missing_ok=True)
         if "guitar.opus" in pkg.files:
             (job.dir / "preview_guitar.opus").write_bytes(pkg.files["guitar.opus"])
+        _autosave(job)
         _set(job, "done", 1.0, "Fertig – ab auf die Bühne!")
+
+
+def _save_job(job: Job) -> Path:
+    path = library.save_song(job.result.sng, job.meta.artist or "Unbekannter Interpret",
+                             job.meta.title or "Unbekannter Titel", previous=job.saved or None)
+    job.saved, job.saved_stale, job.save_error = str(path), False, ""
+    return path
+
+
+def _autosave(job: Job) -> None:
+    """Fertigen Song direkt in den Clone-Hero-Ordner legen, wenn gewünscht."""
+    st = library.load_settings()
+    job.saved_stale = bool(job.saved)
+    if not (st["auto_save"] and st["output_dir"]):
+        return
+    try:
+        _save_job(job)
+    except (OSError, ValueError) as exc:
+        job.save_error = str(exc)
+        log.warning("Automatisches Speichern fehlgeschlagen: %s", exc)
 
 
 def _process(job: Job, path: Path):
@@ -234,6 +258,7 @@ def _job_json(job: Job) -> dict:
         "id": job.id, "filename": job.filename, "stage": job.stage, "progress": round(job.progress, 3),
         "message": job.message, "error": job.error,
         "report": _report(job) if job.stage == "error" else "",
+        "saved": job.saved, "saved_stale": job.saved_stale, "save_error": job.save_error,
         "meta": {"title": job.meta.title, "artist": job.meta.artist, "album": job.meta.album, "year": job.meta.year,
                  "genre": job.meta.genre, "cover": bool(job.meta.cover_jpg),
                  "lyrics": ("synced" if job.meta.lyrics and job.meta.lyrics.synced else
@@ -314,6 +339,109 @@ def batch_zip(ids: str):
 
     return FileResponse(tmp, media_type="application/zip", filename="FretForge-Songs.zip",
                         background=BackgroundTask(lambda: tmp.unlink(missing_ok=True)))
+
+
+# ---------------------------------------------------------------- Songverwaltung
+
+class LibrarySettings(BaseModel):
+    output_dir: str | None = None
+    subfolder: str | None = None
+    auto_save: bool | None = None
+
+
+class PathRequest(BaseModel):
+    path: str | None = None
+
+
+def _library_state() -> dict:
+    st = library.load_settings()
+    folder = library.managed_dir(st)
+    return {"settings": st, "folder": str(folder) if folder else "", "configured": bool(st["output_dir"]),
+            "candidates": library.candidates(), "songs": library.list_songs()}
+
+
+@app.get("/api/library")
+def get_library():
+    return _library_state()
+
+
+@app.post("/api/library/settings")
+def set_library(req: LibrarySettings, request: Request):
+    _local_only(request)
+    try:
+        library.save_settings(req.output_dir, req.subfolder, req.auto_save)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return _library_state()
+
+
+@app.get("/api/library/cover")
+def library_cover(path: str):
+    try:
+        found = library.cover(path)
+    except (OSError, ValueError):
+        found = None
+    if not found:
+        raise HTTPException(404, "Kein Cover")
+    return Response(found[0], media_type=found[1], headers={"Cache-Control": "max-age=3600"})
+
+
+@app.delete("/api/library/song")
+def library_delete(path: str, request: Request):
+    _local_only(request)
+    try:
+        library.inside(path).unlink()
+    except (OSError, ValueError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    for job in JOBS.values():  # gelöschte Datei nicht mehr als gespeichert anzeigen
+        if job.saved and Path(job.saved) == Path(path):
+            job.saved = ""
+    return _library_state()
+
+
+@app.post("/api/library/reveal")
+def library_reveal(req: PathRequest, request: Request):
+    _local_only(request)
+    try:
+        library.reveal(library.inside(req.path) if req.path else None)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"ok": True}
+
+
+@app.post("/api/jobs/{jid}/save")
+def save_job(jid: str, request: Request):
+    _local_only(request)
+    job = _job(jid)
+    if not job.result or job.stage != "done":
+        raise HTTPException(409, "Noch nicht fertig")
+    try:
+        path = _save_job(job)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"path": str(path), "name": path.name}
+
+
+class IdsRequest(BaseModel):
+    ids: list[str]
+
+
+@app.post("/api/batch/save")
+def batch_save(req: IdsRequest, request: Request):
+    _local_only(request)
+    saved, failed = 0, []
+    for i in req.ids:
+        job = JOBS.get(i)
+        if not job or not job.result or job.stage != "done":
+            continue
+        try:
+            _save_job(job)
+            saved += 1
+        except (OSError, ValueError) as exc:
+            failed.append(str(exc))
+    if failed and not saved:
+        raise HTTPException(400, failed[0])
+    return {"saved": saved, "failed": len(failed)}
 
 
 @app.get("/api/about")

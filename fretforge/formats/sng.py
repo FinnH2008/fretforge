@@ -142,3 +142,63 @@ class SngPackage:
     def read(cls, path: str | os.PathLike) -> "SngPackage":
         with open(path, "rb") as fh:
             return cls.from_bytes(fh.read())
+
+
+def read_info(path: str | os.PathLike) -> tuple[dict[str, str], dict[str, tuple[int, int]], bytes]:
+    """Liest nur Kopf, Metadaten und Dateiindex (wenige KB), nicht die Audiodaten.
+
+    Rückgabe: (Metadaten, {Dateiname: (Größe, Offset)}, XOR-Maske)
+    """
+    with open(path, "rb") as fh:
+        head = fh.read(26)
+        if head[:6] != MAGIC:
+            raise ValueError("Keine SNG-Datei (SNGPKG-Kennung fehlt)")
+        (version,) = struct.unpack_from("<I", head, 6)
+        if version != VERSION:
+            raise ValueError(f"Nicht unterstützte SNG-Version {version}")
+        xor_mask = head[10:26]
+        (meta_len,) = struct.unpack("<Q", fh.read(8))
+        if meta_len > 8 << 20:
+            raise ValueError("Metadaten unplausibel groß")
+        meta = fh.read(meta_len)
+        pos = 0
+        (count,) = struct.unpack_from("<Q", meta, pos)
+        pos += 8
+        metadata: dict[str, str] = {}
+        for _ in range(count):
+            (kl,) = struct.unpack_from("<i", meta, pos)
+            pos += 4
+            key = meta[pos : pos + kl].decode("utf-8", errors="replace")
+            pos += kl
+            (vl,) = struct.unpack_from("<i", meta, pos)
+            pos += 4
+            metadata[key] = meta[pos : pos + vl].decode("utf-8", errors="replace")
+            pos += vl
+        (index_len,) = struct.unpack("<Q", fh.read(8))
+        if index_len > 8 << 20:
+            raise ValueError("Dateiindex unplausibel groß")
+        idx = fh.read(index_len)
+        pos = 0
+        (fcount,) = struct.unpack_from("<Q", idx, pos)
+        pos += 8
+        entries: dict[str, tuple[int, int]] = {}
+        for _ in range(fcount):
+            nl = idx[pos]
+            pos += 1
+            name = idx[pos : pos + nl].decode("utf-8", errors="replace")
+            pos += nl
+            size, offset = struct.unpack_from("<QQ", idx, pos)
+            pos += 16
+            entries[name] = (size, offset)
+    return metadata, entries, xor_mask
+
+
+def read_file(path: str | os.PathLike, name: str, max_size: int = 16 << 20) -> bytes | None:
+    """Holt eine einzelne Datei (z. B. album.jpg) aus einer .sng, ohne den Rest zu laden."""
+    _, entries, xor_mask = read_info(path)
+    if name not in entries or entries[name][0] > max_size:
+        return None
+    size, offset = entries[name]
+    with open(path, "rb") as fh:
+        fh.seek(offset)
+        return _mask(fh.read(size), xor_mask)
