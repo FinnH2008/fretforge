@@ -1,5 +1,9 @@
 # Änderungen
 
+## Cover zuverlässiger
+- Findet MusicBrainz für die gewählte Ausgabe kein Bild, werden weitere Ausgaben derselben Aufnahme und die Release-Gruppe probiert.
+- Der Abruf beim Cover Art Archive meldet sich jetzt als Bildabruf, nicht als JSON. Misslingt er, steht der Grund im Protokoll.
+
 ## Update ohne Internet
 - Info → Update → „Setup-Datei wählen“: eine heruntergeladene `FretForge-Setup.exe` einspielen, ohne Deinstallieren. Es werden nur neuere Versionen akzeptiert.
 - Die `FretForge-Setup.exe` kann auch direkt auf `FretForge.exe` gezogen werden.

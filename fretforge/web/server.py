@@ -101,7 +101,8 @@ def _lookup_meta(job: Job):
         job.meta.genre = found.genre or guess.genre
         if found.release_id or found.release_group_id:
             _set(job, progress=0.45, message="Cover wird geladen …")
-            raw = mb.cover(found.release_id, found.release_group_id)
+            raw = mb.cover(found.release_id, found.release_group_id, found.more_release_ids,
+                           found.more_release_group_ids)
             if raw:
                 out = job.dir / "cover.jpg"
                 if aio.normalize_image(raw, out):

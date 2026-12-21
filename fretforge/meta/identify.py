@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import time
 from dataclasses import dataclass, field
@@ -14,6 +15,7 @@ from .http import USER_AGENT
 
 MB = "https://musicbrainz.org/ws/2"
 CAA = "https://coverartarchive.org"
+log = logging.getLogger("fretforge")
 
 _NOISE = re.compile(
     r"[\(\[][^\)\]]*(official|video|audio|lyrics?|lyric video|visuali[sz]er|hd|hq|4k|remaster(ed)?|live|"
@@ -29,6 +31,8 @@ class Guess:
     genre: str = ""
     release_id: str = ""
     release_group_id: str = ""
+    more_release_ids: list[str] = field(default_factory=list)  # weitere Veröffentlichungen derselben Aufnahme (Cover-Ersatz)
+    more_release_group_ids: list[str] = field(default_factory=list)
     score: float = 0.0
     alternatives: list[dict] = field(default_factory=list)
 
@@ -144,6 +148,10 @@ class MusicBrainz:
             out.year = (rel.get("date") or "")[:4] or out.year
             out.release_id = rel.get("id", "")
             out.release_group_id = rel.get("release-group", {}).get("id", "")
+            others = sorted((r for r in rec.get("releases", []) if r is not rel), key=_rel_rank, reverse=True)
+            out.more_release_ids = [r["id"] for r in others if r.get("id")][:8]
+            out.more_release_group_ids = list(dict.fromkeys(
+                g for g in (r.get("release-group", {}).get("id", "") for r in others) if g and g != out.release_group_id))[:4]
         try:
             out.genre = self.genre(rec.get("id", ""), out.release_group_id) or out.genre
         except httpx.HTTPError:
@@ -205,13 +213,25 @@ class MusicBrainz:
             return ""
         return max(tags.items(), key=lambda kv: kv[1])[0].title()
 
-    def cover(self, release_id: str, release_group_id: str = "") -> bytes | None:
-        for url in ([f"{CAA}/release/{release_id}/front-500"] if release_id else []) + \
-                   ([f"{CAA}/release-group/{release_group_id}/front-500"] if release_group_id else []):
+    def cover(self, release_id: str, release_group_id: str = "", more_releases: list[str] | None = None,
+              more_groups: list[str] | None = None) -> bytes | None:
+        """Frontcover aus dem Cover Art Archive. Probiert erst die gewählte Veröffentlichung, dann weitere
+        derselben Aufnahme und die Release-Gruppen, denn nicht jede Ausgabe hat ein Bild."""
+        urls: list[str] = []
+        for kind, ids in (("release", [release_id, *(more_releases or [])]),
+                          ("release-group", [release_group_id, *(more_groups or [])])):
+            for i in dict.fromkeys(x for x in ids if x):
+                urls += [f"{CAA}/{kind}/{i}/front-500", f"{CAA}/{kind}/{i}/front"]
+        tried = 0
+        for url in urls[:16]:
+            tried += 1
             try:
-                r = self.client.get(url)
-                if r.status_code == 200 and r.content:
-                    return r.content
-            except httpx.HTTPError:
+                # CAA leitet auf archive.org weiter; dort ist "Accept: json" (Standard dieses Clients) falsch
+                r = self.client.get(url, headers={"Accept": "image/jpeg,image/png,image/*;q=0.9,*/*;q=0.5"})
+            except httpx.HTTPError as exc:
+                log.warning("Cover: Abruf fehlgeschlagen (%s)", exc.__class__.__name__)
                 continue
+            if r.status_code == 200 and r.content:
+                return r.content
+        log.info("Cover: kein Bild gefunden (%d Adressen probiert)", tried)
         return None

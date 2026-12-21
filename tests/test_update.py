@@ -129,3 +129,21 @@ def test_file_update_rejects_foreign_pages():
     assert c.post("/api/update/file", files=files, headers={"X-FretForge": "1", "Host": "evil.example"}).status_code == 403
     ok = c.post("/api/update/file", files=files, headers={"X-FretForge": "1", "Host": "127.0.0.1:8765"})
     assert ok.status_code == 400  # Host passt, aber hier läuft keine Windows-App
+
+
+def test_cover_tries_other_releases_and_sends_image_accept():
+    import httpx
+
+    from fretforge.meta.identify import MusicBrainz
+
+    seen = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append((req.url.path, req.headers.get("accept")))
+        return httpx.Response(200, content=b"JPEGDATA") if "/release/B/front-500" in req.url.path else httpx.Response(404)
+
+    mb = MusicBrainz(httpx.Client(transport=httpx.MockTransport(handler), headers={"Accept": "application/json"}))
+    assert mb.cover("A", "G", ["B"], []) == b"JPEGDATA"
+    assert any("/release/A/front" in p for p, _ in seen)  # erst die gewählte Ausgabe
+    assert all("image" in a for _, a in seen)
+    assert MusicBrainz(httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(404)))).cover("A") is None
