@@ -13,6 +13,9 @@ Grundsätze (wie beim Charten von Hand):
 
 from __future__ import annotations
 
+import bisect as _b
+from dataclasses import replace
+
 import numpy as np
 
 from .events import Candidate
@@ -225,14 +228,61 @@ def _spread(distinct: list[float], slots: int) -> dict[float, int]:
 
 # ---------------------------------------------------------------- GHL
 
-def ghl_shape(row: str, col: int, chord: bool, barre: bool) -> tuple[str, ...]:
-    """Griffform wie in offiziellen GHL-Songs: Einzelnote, Barré oder zwei Nachbarn in einer Reihe."""
+def ghl_shape(row: str, col: int, chord: bool, barre: bool, cross: bool = False) -> tuple[str, ...]:
+    """Griffform wie in offiziellen GHL-Songs: Einzelnote, Barré, Kreuzgriff (schwarz + weiß in
+    benachbarten Spalten) oder zwei Nachbarn in einer Reihe."""
     if not chord:
         return (f"{row}{col + 1}",)
     if barre:
         return (f"B{col + 1}", f"W{col + 1}")
     other = col + 1 if col < GHL_COLS - 1 else col - 1
+    if cross:
+        opp = "B" if row == "W" else "W"
+        return tuple(sorted({f"{row}{col + 1}", f"{opp}{other + 1}"}, key=lambda x: (x[1], x[0] != "W")))
     return tuple(sorted({f"{row}{col + 1}", f"{row}{other + 1}"}))
+
+
+CROSS_SHARE = 0.65  # Anteil der Nicht-Barré-Akkorde, die als Kreuzgriff gespielt werden
+
+
+def is_cross(cand: Candidate) -> bool:
+    """Deterministische Streuung (gleiche Stelle -> gleiche Form), damit Riffs gleich bleiben."""
+    return ((cand.tick // (RESOLUTION // 4)) * 7 + int(cand.strength * 10)) % 20 < int(CROSS_SHARE * 20)
+
+
+def smooth_flow(cands: list[Candidate], rules: DifficultyRules) -> list[Candidate]:
+    """Keine Schwierigkeitssprünge: in und um schnelle Läufe gibt es keine Akkorde,
+    und Akkorde brauchen Luft zu den Nachbarnoten (Lauf -> Einzelnote -> Akkord ist unangenehm)."""
+    n = len(cands)
+    if n < 4:
+        return cands
+    thr = max(0.13, 1.15 * rules.min_gap)
+    times = [c.time for c in cands]
+    fast = [False] * n  # Note gehört zu einem Lauf (>= 5 Noten mit kurzen Abständen)
+    i = 0
+    while i < n:
+        j = i
+        while j + 1 < n and times[j + 1] - times[j] <= thr:
+            j += 1
+        if j - i + 1 >= 5:
+            for k in range(i, j + 1):
+                fast[k] = True
+        i = j + 1
+    out = list(cands)
+    zone = 0.4  # Sekunden Abstand zum Lauf, in denen keine Akkorde stehen
+    run_times = [t for t, f in zip(times, fast) if f]
+    for k, c in enumerate(cands):
+        if c.chord < 0.5:
+            continue
+        near = False
+        if run_times:
+            p = _b.bisect_left(run_times, c.time - zone)
+            near = p < len(run_times) and run_times[p] <= c.time + zone
+        prev_gap = times[k] - times[k - 1] if k else 9.0
+        next_gap = times[k + 1] - times[k] if k + 1 < n else 9.0
+        if near or fast[k] or min(prev_gap, next_gap) < 1.2 * thr:
+            out[k] = replace(c, chord=0.0)
+    return out
 
 
 def ghl_expert(cands: list[Candidate], bar_ticks: int, barre_share: float = 0.15) -> list[tuple[str, ...]]:
@@ -283,7 +333,7 @@ def ghl_expert(cands: list[Candidate], bar_ticks: int, barre_share: float = 0.15
         if b == OPEN:
             lanes.append((OPEN,))
         else:
-            lanes.append(ghl_shape(b[0], b[1], c.chord >= 0.5, i in barres))
+            lanes.append(ghl_shape(b[0], b[1], c.chord >= 0.5, i in barres, is_cross(c)))
     return lanes
 
 

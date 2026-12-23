@@ -16,7 +16,8 @@ from .rules import LEVEL_THRESHOLD, LEVEL_WEIGHT, DifficultyRules
 AUTO = "auto"  # je Abschnitt: Gitarre, wenn da – sonst Lead-Instrument – sonst Groove
 GUITAR = "guitar"  # nur Gitarre (Fallback Lead/Groove, wenn keine Gitarre spielt)
 GROOVE = "groove"  # im Takt zu Schlagzeug & Bass spielen (gut für Pop/Elektro)
-MODES = (AUTO, GUITAR, GROOVE)
+VOCALS = "vocals"  # der Gesang ist die Melodie (Gesangsgitarre) – nur auf ausdrücklichen Wunsch
+MODES = (AUTO, GUITAR, GROOVE, VOCALS)
 
 # Genres, in denen Gitarre oft nur Beiwerk ist -> Gitarre muss deutlicher hörbar sein
 _POP_GENRES = ("pop", "dance", "electro", "edm", "house", "techno", "hip hop", "hip-hop", "rap", "r&b", "schlager",
@@ -106,8 +107,12 @@ def plan_sources(features: dict[str, SourceFeatures], mix_rms: np.ndarray, grid:
                 src = "lead:harmonic" if rhythmic("harmonic") >= RHYTHM_OK else "hybrid:harmonic"
         elif act("guitar") >= (0.10 if mode == GUITAR else guitar_th) and count("guitar") >= 2:
             src = tonal("guitar")
+        elif mode == VOCALS and act("vocals") >= 0.12 and count("vocals") >= 3:
+            src = tonal("vocals")
+            src = src if src.startswith("hybrid:") else "lead:vocals"
         else:
-            leads = sorted((s for s in ("other", "piano", "vocals") if s in features), key=act, reverse=True)
+            # Standard: dem Lied folgen (Instrumente), nie dem Gesang – der ist nur im Modus "Gesang" Quelle
+            leads = sorted((s for s in ("other", "piano") if s in features), key=act, reverse=True)
             best_lead = next((s for s in leads if act(s) >= 0.18 and count(s) >= 3), None)
             if best_lead is None:
                 src = "groove"

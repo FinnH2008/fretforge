@@ -68,6 +68,7 @@ GHL_ALLOWED_CHORDS = {
         ("W1", "B1"), ("W2", "B2"), ("W3", "B3"),  # Barré
         ("W1", "W2"), ("W2", "W3"), ("B1", "B2"), ("B2", "B3"),  # benachbart
         ("W1", "W2", "W3"), ("B1", "B2", "B3"),  # ganze Reihe
+        ("W1", "B2"), ("W2", "B1"), ("W2", "B3"), ("W3", "B2"),  # Kreuzgriff: schwarz + weiß nebeneinander
     )
 }
 

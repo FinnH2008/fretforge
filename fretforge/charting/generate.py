@@ -74,10 +74,10 @@ def generate_song(features: dict[str, SourceFeatures], mix_rms: np.ndarray, grid
     cands, triplet = build_candidates(features, plans, grid, separated)
 
     expert: list[Candidate] = select(expert_filter(cands), RULES["Expert"])
-    expert = _chord_budget(expert, CHORD_SHARE["Expert"])
+    expert = _chord_budget(L.smooth_flow(expert, RULES["Expert"]), CHORD_SHARE["Expert"])
     per_diff: dict[str, list[Candidate]] = {"Expert": expert}
     for name in ORDER[1:]:
-        per_diff[name] = _chord_budget(select(expert, RULES[name]), CHORD_SHARE[name])
+        per_diff[name] = L.smooth_flow(_chord_budget(select(expert, RULES[name]), CHORD_SHARE[name]), RULES[name])
 
     song = Song(tempo=grid.tempo, end_tick=end_tick)
     src_count = Counter(p.source.split(":")[0] for p in plans)

@@ -1,5 +1,10 @@
 # Änderungen
 
+## Mehr Kreuzgriffe, ruhigerer Spielfluss, Gesang nur auf Wunsch
+- Neue Griffform: Kreuzgriffe (eine schwarze und eine weiße Note nebeneinander, nicht übereinander). Sie sind jetzt die häufigste Akkordform; Barrés (übereinander) bleiben selten.
+- Keine Schwierigkeitssprünge mehr: In und direkt um schnelle Läufe gibt es keine Akkorde, und ein Akkord braucht Luft zu seinen Nachbarnoten (Lauf → Einzelnote → Akkord entfällt).
+- Standardmäßig folgt der Chart dem Lied (Gitarre, Keys, Groove), nicht mehr dem Gesang. Wer die Gesangsmelodie spielen will, wählt den neuen Spielstil „Gesang“.
+
 ## Songverwaltung
 - Oben „Songs“: Clone-Hero-Songordner wählen (Vorschläge, Ordner-Dialog). Fertige Songs landen automatisch in einem Unterordner „FretForge“, wenn du das willst.
 - Im Editor: „In Clone Hero speichern“, bei Änderungen „Änderungen speichern“. Im Stapel: „Alle in Clone Hero speichern“.

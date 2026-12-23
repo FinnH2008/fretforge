@@ -27,7 +27,7 @@ Aus jeder Audio- oder Videodatei ein fertiger Clone-Hero-Song: Chart, Audio, Cov
 - **Alles reinziehen:** MP3, MP4, WAV, FLAC, OGG, M4A, MKV … Videos werden zu Audio, das Video kann optional als Hintergrund mit in die `.sng`.
 - **Eine Datei, alles drin:** Chart für **6-Bund (Guitar Hero Live)** und **5-Bund**, je Easy bis Expert, dazu Audio, Gitarrenspur zum Ausblenden, Cover, synchroner Songtext (LRCLIB) und Metadaten (MusicBrainz).
 - **Folgt Takt und Beat:** Tempokarte mit Taktart und „Eins“, auch bei Swing und leicht schwankendem Live-Tempo.
-- **Auch ohne Gitarre spielbar:** Pro Abschnitt wählt FretForge zwischen Gitarre, Lead (Synth, Klavier, Gesang) und Groove aus Schlagzeug und Bass. Pop, Elektro und Hip-Hop funktionieren damit ebenfalls.
+- **Auch ohne Gitarre spielbar:** Pro Abschnitt wählt FretForge zwischen Gitarre, Lead (Synth, Klavier) und Groove aus Schlagzeug und Bass. Pop, Elektro und Hip-Hop funktionieren damit ebenfalls.
 - **Spielbar statt wild:** Feste Regeln je Schwierigkeit, ein Validator prüft jede Spur. Barré-Akkorde (schwarz und weiß zugleich) sind selten und nur auf Expert.
 - **Soli, Star Power, Haltenoten** werden gesetzt.
 - **Songverwaltung:** Ausgabeordner (z. B. dein Clone-Hero-Songordner) wählen, fertige Songs werden direkt dort abgelegt. Liste mit Cover, Suche und Löschen.
@@ -59,7 +59,7 @@ Datei ─► ffmpeg ─► Demucs (Gitarre, Bass, Drums, Gesang, Piano, Rest tre
                      ├─► Noten je Spur (Anschlag ±1 ms, Tonhöhe, Akkord, Dauer)
                      └─► Songstruktur (Abschnitte)
                                  │
-      Quellenwahl je 2 Takte: Gitarre ▸ Hybrid ▸ Lead (Synth/Piano/Gesang) ▸ Groove (Drums & Bass)
+      Quellenwahl je 2 Takte: Gitarre ▸ Hybrid ▸ Lead (Synth/Piano) ▸ Groove (Drums & Bass)
                                  │
       Expert ─► Hard ─► Medium ─► Easy   (feste Spielbarkeitsregeln je Stufe)
                                  │
@@ -75,6 +75,7 @@ Datei ─► ffmpeg ─► Demucs (Gitarre, Bass, Drums, Gesang, Piano, Rest tre
 | **Automatisch** | Pro Abschnitt wird geschaut, was gerade spielt: Gitarre, wenn sie hörbar ist, sonst das Lead-Instrument, sonst wird zu Schlagzeug & Bass gegroovt. Das Genre (MusicBrainz) verschiebt die Schwelle: Bei Pop/Elektro muss die Gitarre deutlicher sein, bei Rock/Metal reicht weniger. |
 | **Gitarre** | Gitarre bevorzugen, wo immer sie zu hören ist. |
 | **Groove** | Im Takt mitspielen: Bass-Drum, Snare und Basslinie bestimmen die Noten. Gut für Pop, Elektro, Hip-Hop. |
+| **Gesang** | Die Gesangsmelodie wird gespielt (Gesangsgitarre). Ohne diese Wahl folgt der Chart immer dem Lied, nicht dem Gesang. |
 
 **Hybrid:** Bei Wänden aus verzerrten Gitarren (Shoegaze, Grunge, Live-Aufnahmen) liefern die Anschläge der
 Gitarrenspur oft kein sauberes Rhythmusmuster. Jede Quelle bekommt deshalb einen Rhythmus-Check: Liegen ihre
