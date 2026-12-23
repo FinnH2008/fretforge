@@ -115,7 +115,7 @@ def clean_pitches(cands: list[Candidate], bar_ticks: int) -> list[float]:
 
 
 def riff_memory(cands: list[Candidate], pitches: list[float], base: list, bar_ticks: int,
-                slots: int = 16, min_sim: float = 0.75) -> list:
+                slots: int = 16, min_sim: float = 0.75, link: dict | None = None) -> list:
     """Wiederholte Takte bekommen dieselben Bünde wie ihr erstes Vorkommen.
 
     Erkannte Anschläge und Töne wackeln von Takt zu Takt etwas, deshalb wird nicht der exakte Rhythmus verglichen,
@@ -129,6 +129,7 @@ def riff_memory(cands: list[Candidate], pitches: list[float], base: list, bar_ti
         bars.setdefault(c.tick // bar_ticks, []).append(i)
     out = list(base)
     refs: list[tuple[np.ndarray, list]] = []  # (Tonraster, Bundraster) der Vorbild-Takte
+    owners: list[list[int]] = []  # je Vorbild-Takt: Notenindex je Rasterschritt (für `link`)
     for b, idxs in sorted(bars.items()):
         if len(idxs) < 2:
             continue
@@ -139,20 +140,24 @@ def riff_memory(cands: list[Candidate], pitches: list[float], base: list, bar_ti
             prof[s0:] = pitches[i]
             owner[s0:] = [i] * (slots - s0)
         best, best_sim = None, min_sim
-        for rp, rl in refs[-48:]:
+        best_own = None
+        for (rp, rl), own in zip(refs[-48:], owners[-48:]):
             both = ~np.isnan(prof) & ~np.isnan(rp)
             if both.sum() < slots // 2:
                 continue
             sim = float(np.mean(np.abs(prof[both] - rp[both]) <= 1.0))
             if sim >= best_sim:
-                best, best_sim = rl, sim
+                best, best_sim, best_own = rl, sim, own
         if best is None:
             refs.append((prof, [out[o] if o >= 0 else None for o in owner]))
+            owners.append(owner)
             continue
         for i in idxs:
             s0 = min(slots - 1, int(round((cands[i].tick - b * bar_ticks) / step)))
             if best[s0] is not None:
                 out[i] = best[s0]
+                if link is not None and best_own[s0] >= 0:
+                    link[i] = best_own[s0]
     return out
 
 
@@ -245,9 +250,17 @@ def ghl_shape(row: str, col: int, chord: bool, barre: bool, cross: bool = False)
 CROSS_SHARE = 0.65  # Anteil der Nicht-Barré-Akkorde, die als Kreuzgriff gespielt werden
 
 
-def is_cross(cand: Candidate) -> bool:
-    """Deterministische Streuung (gleiche Stelle -> gleiche Form), damit Riffs gleich bleiben."""
-    return ((cand.tick // (RESOLUTION // 4)) * 7 + int(cand.strength * 10)) % 20 < int(CROSS_SHARE * 20)
+def is_cross(cand: Candidate, bar_ticks: int, base) -> bool:
+    """Deterministische Streuung nach Taktposition und Bund (nicht nach Lautstärke):
+    dieselbe Stelle in einem wiederholten Takt bekommt dieselbe Griffform."""
+    pos = (cand.tick % bar_ticks) // (RESOLUTION // 4)
+    return (pos * 7 + (base[1] if base != OPEN else 0) * 3) % 20 < int(CROSS_SHARE * 20)
+
+
+def _airy(cands: list[Candidate], i: int, gap: float = 0.2) -> bool:
+    """Genug Abstand zu beiden Nachbarnoten für einen Akkord?"""
+    t = cands[i].time
+    return (i == 0 or t - cands[i - 1].time >= gap) and (i + 1 >= len(cands) or cands[i + 1].time - t >= gap)
 
 
 def smooth_flow(cands: list[Candidate], rules: DifficultyRules) -> list[Candidate]:
@@ -326,14 +339,36 @@ def ghl_expert(cands: list[Candidate], bar_ticks: int, barre_share: float = 0.15
                 run = [idx] if pitches[idx] == lowest and c.chord < 0.5 else []
         flush_run()
 
-    base = riff_memory(cands, pitches, base, bar_ticks)
+    link: dict[int, int] = {}
+    base = riff_memory(cands, pitches, base, bar_ticks, link=link)
+    # Wiederholter Riff: gleiche Stelle = gleiche Entscheidung (Akkord oder nicht)
+    is_chord = [c.chord >= 0.5 for c in cands]
+    root: dict[int, int] = {}
+    for i in sorted(link):  # Wiederholungen eines Riffs zu Gruppen zusammenfassen (Wurzel = erstes Vorkommen)
+        j = link[i]
+        if j < i:
+            root[i] = root.get(j, j)
+    groups: dict[int, list[int]] = {}
+    for i, r in root.items():
+        groups.setdefault(r, [r]).append(i)
+    for members in groups.values():
+        hosts = [k for k in members if cands[k].level <= 2 and _airy(cands, k)]
+        votes = sum(is_chord[k] for k in members)
+        as_chord = votes * 4 >= len(members) and bool(hosts)
+        for k in members:
+            is_chord[k] = as_chord and k in hosts
     barres = pick_barres(cands, barre_share)
     lanes: list[tuple[str, ...]] = []
     for i, (c, b) in enumerate(zip(cands, base)):
         if b == OPEN:
             lanes.append((OPEN,))
         else:
-            lanes.append(ghl_shape(b[0], b[1], c.chord >= 0.5, i in barres, is_cross(c)))
+            lanes.append(ghl_shape(b[0], b[1], is_chord[i], i in barres, is_cross(c, bar_ticks, b)))
+    # Wiederholter Riff: auch Akkordform und Barré vom Vorbild übernehmen (gleiche Stelle = gleicher Griff)
+    for i in sorted(link):
+        j = link[i]
+        if j < i and base[i] == base[j] and is_chord[i] == is_chord[j]:
+            lanes[i] = lanes[j]
     return lanes
 
 

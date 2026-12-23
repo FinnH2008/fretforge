@@ -1,5 +1,10 @@
 # Änderungen
 
+## Wiederholte Riffs werden gleich gegriffen
+- Kommt ein Riff im Lied wieder, bekommt er jetzt nicht nur dieselben Bünde, sondern auch dieselbe Griffform (Akkord oder Einzelnote, Kreuzgriff, Barré). Vorher unterschieden sich Wiederholungen oft in Akkorden. Gemessen an echten Songs: 83–100 % der wiederholten Noten sind nun identisch gegriffen (vorher 43–78 %).
+- Die Wahl zwischen Kreuzgriff und Nachbarn in einer Reihe hängt jetzt von Taktposition und Bund ab, nicht mehr von der Lautstärke.
+- Neu intern: Qualitätswert (0–100) je Chart im Bericht, damit sich Änderungen am Generator messen lassen.
+
 ## Mehr Kreuzgriffe, ruhigerer Spielfluss, Gesang nur auf Wunsch
 - Neue Griffform: Kreuzgriffe (eine schwarze und eine weiße Note nebeneinander, nicht übereinander). Sie sind jetzt die häufigste Akkordform; Barrés (übereinander) bleiben selten.
 - Keine Schwierigkeitssprünge mehr: In und direkt um schnelle Läufe gibt es keine Akkorde, und ein Akkord braucht Luft zu seinen Nachbarnoten (Lauf → Einzelnote → Akkord entfällt).
