@@ -9,6 +9,7 @@ import numpy as np
 
 from ..audio.features import SourceFeatures
 from . import lanes as L
+from .quality import chart_metrics, quality_score
 from .events import AUTO, Candidate, build_candidates, expert_filter, plan_sources, select
 from .finish import apply_star_power, difficulty_rating, make_notes, star_power_ranges, validate
 from .grid import ChartGrid
@@ -26,6 +27,8 @@ class ChartReport:
     problems: dict[str, list[str]] = field(default_factory=dict)
     rating: dict[str, int] = field(default_factory=dict)
     solos: list[tuple[float, float]] = field(default_factory=list)  # Sekunden im Chart-Audio
+    quality: dict[str, int] = field(default_factory=dict)  # Qualitätswert 0–100 je Instrument/Stufe
+    metrics: dict[str, dict[str, float]] = field(default_factory=dict)  # Kennzahlen je Instrument/Stufe
 
 
 def _repair(notes, rules, grid, instrument):
@@ -109,5 +112,8 @@ def generate_song(features: dict[str, SourceFeatures], mix_rms: np.ndarray, grid
             key = f"{inst.value}/{name}"
             report.note_counts[key] = len(notes)
             report.problems[key] = validate(notes, rules, grid, inst.value)
+            met = chart_metrics(notes, grid, grid.bar_ticks, ghl=inst == Instrument.GHL)
+            report.metrics[key] = met
+            report.quality[key] = quality_score(met)
         report.rating[inst.value] = difficulty_rating(song.tracks[(inst, "Expert")].notes, grid)
     return song, report

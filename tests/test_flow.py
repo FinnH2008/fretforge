@@ -37,3 +37,15 @@ def test_no_chords_inside_or_next_to_fast_runs():
 def test_vocals_is_explicit_mode():
     assert VOCALS in MODES
     assert "vocals" == VOCALS
+
+
+def test_quality_metric_penalizes_chords_in_fast_runs():
+    from fretforge.charting.grid import ChartGrid  # noqa: F401
+    from fretforge.charting.model import Note
+    from fretforge.charting.quality import quality_score
+
+    base = {"chord_in_fast_pct": 0.0, "density_cliffs_per_min": 0.0, "run_single_chord_per_min": 0.0,
+            "fast_jump_pct": 0.0, "longest_same_run": 4.0, "riff_fidelity_pct": 100.0}
+    assert quality_score(base) == 100
+    assert quality_score({**base, "chord_in_fast_pct": 80.0}) < quality_score(base) - 10
+    assert Note  # Modul importierbar
